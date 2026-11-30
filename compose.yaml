@@ -268,7 +268,7 @@ services:
   # networks: umami_db to PostgreSQL only, umami_web to the relay of the website. Its dashboard is published on 127.0.0.1
   # only, never relayed by the website (only /umami/script.js and /umami/api/send are); on the VPS, reach it by SSH tunnel.
   umami:
-    image: ghcr.io/umami-software/umami:3.4.1@sha256:e69d1a7932e9dab0fc523edc7be1f3a53f3c261f57856fc2167ae74a8fc022e8
+    image: ghcr.io/umami-software/umami:3.5.0@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc
     environment:
       DATABASE_URL: postgresql://umami:${MCPLAIN_UMAMI_DB_PASSWORD:?run scripts/init-secrets.sh}@postgres:5432/umami
       APP_SECRET: ${MCPLAIN_UMAMI_APP_SECRET:?run scripts/init-secrets.sh}
