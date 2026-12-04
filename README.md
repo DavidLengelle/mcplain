@@ -177,6 +177,12 @@ No install script of a dependency runs (`allowBuilds`), and the lockfile is comm
 The website sends a strict Content Security Policy with a fresh nonce on every page, and shows every
 text that comes from analyzed code as plain text, with invisible characters made visible.
 
+## Production
+
+`deploy/` holds the production files: an overlay of `compose.yaml` with Caddy as the only container that publishes ports,
+internal networks with one nginx relay of way out per service that needs Internet, models of `.env` without any secret, and
+the scripts of deploy, encrypted backup and restore test. The step by step guide, in French, is `docs/deploy.fr.md`.
+
 ## License
 
 AGPL-3.0, see [LICENSE](LICENSE).

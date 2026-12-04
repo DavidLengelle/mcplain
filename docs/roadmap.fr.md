@@ -389,9 +389,44 @@ But : fermer les deux derniers trous qui pouvaient donner un faux feu vert avant
       orange (O08, ses 7 outils non suivis restent affichés). git gagne O04. Corpus et DVMCP inchangés. Guide :
       `docs/bench.fr.md`, partie 8.
 
+## SÉANCE 12 : LA LIVRAISON (faite le 4 décembre 2026, moteur, règles, rédacteur et site inchangés)
+
+Le dépôt est prêt à être installé sur un serveur neuf. Claude écrit les fichiers ; David tape toutes les commandes sur les
+serveurs (CLAUDE.md, règle 15). Guide : `docs/deploy.fr.md`.
+
+- [x] `deploy/` : surcouche `compose.prod.yaml` (activée par `COMPOSE_FILE` dans `.env`), `Caddyfile` (Caddy 2.11.9 épinglé, seul
+      conteneur qui publie des ports, HTTP/3 coupé au départ), modèles `.env` de la répétition et de la production (sans
+      secret), scripts du serveur (`deploy.sh`, `backup.sh`, `restore.sh`, `check-server.sh`, minuteur systemd) et du PC
+      (`fetch-backups.sh`, `restore-test.sh`, `ssh-config.example`).
+- [x] a. `migrate` retire CREATEDB à `mcplain_app` (`MCPLAIN_APP_CREATEDB`, faux par défaut ; `compose.yaml` de dev le garde à
+      `true` pour les tests de la pile).
+- [x] b. `MCPLAIN_TRUSTED_PROXY_HOPS=2`, déduit du code et prouvé avec le vrai Caddy et un faux `X-Forwarded-For: 203.0.113.7`.
+- [x] c. Rôle bench forcé à `false` par la surcouche ; `init-secrets.sh --production` et `deploy.sh` refusent `true`.
+- [x] d. Aucun port pour l'API, le site et le guichet en production (test).
+- [x] e. Filtre de sortie : réseaux internes et trois relais nginx 1.30.8 (SNI, alias DNS, résolveur Quad9), prouvé sur le poste
+      de dev. L'atelier reste sans réseau.
+- [x] f. Socket Docker : étude faite (rootless écarté, proxy de socket écarté, gVisor plus tard), rien d'installé.
+- [x] g. NTP et AppArmor vérifiés par `deploy.sh` et `check-server.sh` ; redémarrage automatique à 04:30, chaque service permanent
+      redémarre seul (test).
+- [x] h. Un seul réglage de domaine (`MCPLAIN_DOMAIN`) ; pas de boucle 307 derrière Caddy en HTTPS (essayé sur le poste de dev).
+- [x] i. `GITHUB_TOKEN` du serveur documenté (jeton à grain fin, aucune permission).
+- [x] j. Pages anglaises sans erreur de console derrière Caddy en HTTPS (essayé), vérification prévue dans le guide.
+- [x] Facteur : STARTTLS obligatoire dès qu'un compte SMTP est réglé (refus au démarrage) ; certificat et nom d'hôte vérifiés,
+      prouvés par `api/tests/test_facteur_tls.py`.
+- [x] Sauvegarde : `pg_dump --create` (sinon les droits de connexion de la migration `0012` seraient perdus), age, 7 nuits,
+      4 dimanches, 5 avant-déploiements.
+
 ## PROCHAINE ÉTAPE
 
-La mise en ligne chez OVH (points ci-dessous), puis la séance « faire reculer le gris ».
+La répétition sur essai.mcplain.dev (`docs/deploy.fr.md`, section 6), puis la production, puis la séance « faire reculer le
+gris ».
+
+À surveiller pendant la répétition :
+
+- Le résolveur Quad9 des relais de sortie : le réseau du poste de dev refuse les requêtes DNS directes vers Quad9 (réponse
+  `REFUSED`), l'essai local a donc pris le résolveur de Docker Desktop. Sur le serveur, une analyse doit marcher ; sinon,
+  `docker compose logs egress-fetch` dit `could not be resolved`.
+- La première construction des images sur 4 vCPU (mesure du poste de dev : 101 s sur 12 cœurs, +1,6 Go de mémoire).
 
 ## AVANT LA MISE EN LIGNE
 
@@ -401,6 +436,10 @@ La mise en ligne chez OVH (points ci-dessous), puis la séance « faire reculer 
 - [x] Séance 11b : `os.open` reconnu (lecture seulement avec des constantes de lecture de `os`).
 - [x] Séance 11b : inventaire des fonctions de base fait et mesuré, ajouts dans les tables du moteur (voir plus haut).
 
+- [ ] Deux tests de pile échouent depuis le mode téléphone de la séance 10b (constaté le 4 décembre 2026, sans lien avec la
+      séance 12) : `quota.spec.ts` (visiteur sans compte, et compte avec ses dix analyses). L'aide `screens` de
+      `web/tests/e2e/stack/helpers.ts` attend `[data-testid=quota-counter]` visible à toutes les largeurs, mais l'en-tête du mode
+      téléphone montre « 2/3 » et cache le compteur complet. À corriger avec l'accord de David (le test, pas le site).
 - [ ] Les tests de pile ne doivent effacer que leurs propres lignes (`stack/admin.spec.ts` vide `signup_counts`). Constaté le
       25 novembre 2026 sur la pile locale : ce test vide toute la table `signup_counts` (`resetSignups` de
       `web/tests/e2e/stack/helpers.ts`), laisse 2 lignes dans `admin_actions` (blocage et déblocage par l'admin de test), 2 jetons
@@ -419,18 +458,14 @@ Relevées en séance 10a, corrigées en séance 11.
 
 ## MISE EN LIGNE (comptes)
 
-- Choisir un fournisseur SMTP (jamais un serveur d'e-mails maison) ; régler `MCPLAIN_SMTP_*` avec STARTTLS.
+- [x] Fournisseur SMTP : Scaleway Transactional Email, STARTTLS sur 587 obligatoire (séance 12). Le compte Scaleway et le DNS : David.
 - Un rôle PostgreSQL par service existant (API, chef d'atelier, rédacteur), au lieu du rôle commun `mcplain_app`.
-- `MCPLAIN_PUBLIC_URL` en `https://` (cookies `Secure`) ; ne plus publier le port 8000 de l'API.
-- `MCPLAIN_TRUSTED_PROXY_HOPS` réglé selon le relais réel du VPS : 2 avec un relais TLS devant le site (le relais, puis le site),
-  plus un par relais en plus. Avec une valeur trop basse, tous les visiteurs auraient l'adresse du relais et partageraient un
-  seul quota. À vérifier une fois en ligne : deux visiteurs sur deux réseaux différents doivent voir deux compteurs.
-- Retirer `CREATEDB` au rôle `mcplain_app` en production (donné par la migration `0006`) : ce droit ne sert qu'aux tests de
-  la pile.
-- `MCPLAIN_ALLOW_BENCH_ROLE` faux sur le VPS (c'est la valeur par défaut) ; vérifier qu'aucun compte `bench` n'y existe
-  (`SELECT email FROM auth."user" WHERE role = 'bench'`).
-- Le port de l'API jamais exposé sur l'hôte : sinon les appels directs, sans adresse lue, partagent une seule empreinte d'IP et un
-  seul quota.
+- [x] `MCPLAIN_PUBLIC_URL` en `https://` (cookies `Secure`) ; le port 8000 de l'API n'est plus publié (séance 12).
+- [x] `MCPLAIN_TRUSTED_PROXY_HOPS=2` (Caddy, puis le site), forcé par la surcouche (séance 12). Reste à vérifier une fois en
+  ligne : deux visiteurs sur deux réseaux différents doivent voir deux compteurs (`docs/deploy.fr.md`, section 6, étape 15).
+- [x] Retirer `CREATEDB` au rôle `mcplain_app` en production (donné par la migration `0006`) : fait par `migrate` (séance 12).
+- [x] `MCPLAIN_ALLOW_BENCH_ROLE` forcé à faux par la surcouche ; `deploy.sh` vérifie qu'aucun compte `bench` n'existe (séance 12).
+- [x] Le port de l'API jamais exposé sur l'hôte (séance 12, test) : sinon les appels directs partageraient un seul quota.
 - Surveiller la prochaine demande de Dependabot pour uv : elle doit rester compatible avec `required-version = ">=0.13.6"` de
   `engine/`, `api/` et `bench/` (sinon `uv lock` échoue en CI).
 - Mentions de confidentialité : faites en 9c-3 (page `/privacy`) ; les relire une fois en ligne sur le domaine prévu, `mcplain.dev`.

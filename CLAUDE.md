@@ -21,6 +21,12 @@ English.
   guide: `docs/analytics.fr.md`), Mailpit (profile `dev` only), and the atelier image (build only).
 - `web/`: the Next.js website (pnpm project, Next.js 16, React 19, next-intl, Tailwind CSS v4).
   A guided tour in French: `docs/web.fr.md`.
+- `deploy/`: the production files, never used on a development machine (guide: `docs/deploy.fr.md`). `compose.prod.yaml` is an
+  overlay of `compose.yaml` that the `.env` of a server turns on (`COMPOSE_FILE`): Caddy (`Caddyfile`, the only container that
+  publishes ports, 80 and 443, and talks to the website only), three nginx relays of way out (`egress/`), internal networks,
+  and forced settings (`MCPLAIN_TRUSTED_PROXY_HOPS=2`, no bench role, no CREATEDB). `env/` holds the models of `.env` of the
+  rehearsal (essai.mcplain.dev) and of the production (mcplain.dev), without any secret; `server/` and `pc/` the scripts that
+  David runs. `api/tests/test_deploy.py` checks the merged configuration of both targets.
 
 Planned work and decisions for future sessions are in docs/roadmap.fr.md: read the relevant part before starting a session.
 
@@ -135,7 +141,10 @@ files `0644`, readable by the atelier user (uid 10001).
     counter, the postman, Mailpit and PostgreSQL; `umami_db` (internal, no way out) links Umami and PostgreSQL only; `umami_web`
     links the website and Umami only. The website is only on `front` and `umami_web`: it reaches neither PostgreSQL nor the
     dispatcher. The Docker socket stays in the dispatcher only. The API keeps `127.0.0.1:8000` open for development; the dashboard
-    of Umami is published on `127.0.0.1` only, never relayed by the website.
+    of Umami is published on `127.0.0.1` only, never relayed by the website. In production (`deploy/compose.prod.yaml`): `front`,
+    `back` and `umami_web` are internal; Caddy alone publishes ports; the dispatcher, the writer and the postman go out through
+    their own relay only (`egress_fetch`, `egress_ai`, `egress_mail`), whose list must stay equal to `ALLOWED_HOSTS`, to the
+    address of `ai_client.py` and to the SMTP host of Scaleway (`api/tests/test_deploy.py`).
 12. The Anthropic key reaches the writer service only. Before any test of the running stack, start it with an empty key
     (`MCPLAIN_ANTHROPIC_API_KEY= docker compose up -d --build`), because opening a report asks for a notice.
 13. The website has no secret and no database access: it only relays `/api/auth/*` to the counter and `/api/*` to the API
@@ -150,6 +159,9 @@ files `0644`, readable by the atelier user (uid 10001).
     `auth/src/client-ip.ts` (the limiter of the counter) and `visitorAddress` in `web/src/lib/umami.ts` (the relay to Umami, which
     overwrites the `x-mcplain-visitor-ip` header of the visitor). No address in clear in the database nor in the logs:
     HMAC-SHA256 with the salt of the UTC day, deleted after two days (`ip_fingerprint.py`).
+15. Claude never connects to a server: no `ssh`, `scp`, `rsync`, `sftp`, no request to the address of a server, no call to the
+    OVH API, and Claude never runs the server scripts nor the backup scripts (`deploy/server/`, `deploy/pc/`). Claude writes the
+    files and the steps; David types every command on the servers. Public services (GitHub API, registries) stay allowed.
 
 ## Data flow engine
 
@@ -240,6 +252,8 @@ docker compose up -d --build
 `-m "network and docker"` analyzes real packages through the API published on `127.0.0.1:8000`.
 `-m postgres` checks the rights of each PostgreSQL role on a fresh database: set `MCPLAIN_TEST_POSTGRES_URL` to the URL of a
 PostgreSQL owner (the CI starts one with test-only passwords).
+`tests/test_deploy.py` reads the production files: the offline part merges both targets with `docker compose config` (the
+docker command only, no daemon); `-m docker` runs `caddy validate` and `nginx -t` in the pinned images.
 
 ```bash
 cd auth
