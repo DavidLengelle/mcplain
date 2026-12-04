@@ -2,12 +2,17 @@
 # For David only, once, just after the first start of Umami: changes the password of the admin account that Umami
 # creates with the public password "umami", then creates the tracked website and writes its public id in .env.
 # The new password is typed without echo; it never goes in .env, on a command line, on the screen or in a log.
-# Usage, from anywhere: scripts/umami-first-setup.sh [domain of the website, localhost by default]
+# Usage, from anywhere: scripts/umami-first-setup.sh [domain of the website; by default MCPLAIN_DOMAIN of .env, else localhost]
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/.env"
-DOMAIN="${1:-localhost}"
+DOMAIN="${1:-}"
+if [ -z "$DOMAIN" ] && [ -f "$ENV_FILE" ]; then
+    DOMAIN="$(sed -n 's/^MCPLAIN_DOMAIN=//p' "$ENV_FILE" | tail -n 1)"
+fi
+DOMAIN="${DOMAIN:-localhost}"
+HIDDEN_PATHS="/umami/api/auth/login /umami/login /umami/api/websites /umami"
 SITE_NAME="MCPlain"
 MIN_PASSWORD_CHARS=12
 WAIT_SECONDS=60
@@ -43,9 +48,14 @@ if [ -n "$WEB" ]; then
         127.0.0.1:*) ;;
         *) fail "the website is published elsewhere than on 127.0.0.1: nothing was changed." ;;
     esac
-    for HIDDEN in /umami/api/auth/login /umami/login /umami/api/websites /umami; do
+    for HIDDEN in $HIDDEN_PATHS; do
         STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://$WEB$HIDDEN" || true)"
         [ "$STATUS" = "404" ] || fail "the website lets $HIDDEN through to Umami (HTTP $STATUS): nothing was changed."
+    done
+else
+    for HIDDEN in $HIDDEN_PATHS; do
+        STATUS="$(docker compose exec -T web node -e 'fetch("http://127.0.0.1:3000" + process.argv[1], { method: "POST" }).then((response) => console.log(response.status), () => console.log("error"))' "$HIDDEN" 2>/dev/null || true)"
+        [ "$STATUS" = "404" ] || fail "the website lets $HIDDEN through to Umami, or does not run (answer: $STATUS): nothing was changed."
     done
 fi
 

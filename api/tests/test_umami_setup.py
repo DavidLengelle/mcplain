@@ -18,6 +18,7 @@ FAKE_DOCKER = """#!/bin/sh
 case "$*" in
   "compose ps -q umami") echo umami-container ;;
   "compose port web 3000") echo "$FAKE_WEB" ;;
+  "compose exec -T web node -e"*) echo "${FAKE_INSIDE_STATUS-404}" ;;
   inspect*) echo "$FAKE_PORTS" ;;
 esac
 """
@@ -61,20 +62,34 @@ def setup(tmp_path: Path) -> Path:
     return root
 
 
-def run(tmp_path: Path, ports: object, web: str = "127.0.0.1:3000", relay: str = "404") -> tuple[int, str, list[list[str]]]:
+def run(
+    tmp_path: Path,
+    ports: object,
+    web: str = "127.0.0.1:3000",
+    relay: str = "404",
+    inside: str = "404",
+    domain: list[str] | None = None,
+    env_file: str | None = None,
+) -> tuple[int, str, list[list[str]]]:
     """Run the script with a typed password; return its exit code, its whole output and every curl command line"""
 
     root = setup(tmp_path)
+    if env_file is not None:
+        (root / ".env").write_text(env_file, encoding="utf-8")
     calls = tmp_path / "calls"
     environment = {
         "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
         "FAKE_PORTS": json.dumps(ports),
         "FAKE_WEB": web,
         "FAKE_RELAY_STATUS": relay,
+        "FAKE_INSIDE_STATUS": inside,
         "FAKE_CALLS": str(calls),
     }
+    arguments = ["mcplain.example.com"]
+    if domain is not None:
+        arguments = domain
     done = subprocess.run(
-        ["sh", str(root / "scripts" / SCRIPT.name), "mcplain.example.com"],
+        ["sh", str(root / "scripts" / SCRIPT.name), *arguments],
         input=f"{TYPED}\n{TYPED}\n",
         env=environment,
         capture_output=True,
@@ -129,3 +144,23 @@ def test_the_password_is_changed_without_ever_being_on_a_command_line_nor_in_env
     env_file = (tmp_path / "repository" / ".env").read_text(encoding="utf-8")
     assert env_file == f"MCPLAIN_UMAMI_WEBSITE_ID={WEBSITE}\n"
     assert not list((tmp_path / "repository").glob(".env.*"))
+
+
+def test_in_production_the_hidden_paths_are_checked_inside_the_website(tmp_path: Path) -> None:
+    """Without a published port for the website, the script asks the website container itself, and stops on anything but 404"""
+
+    code, output, calls = run(tmp_path, {"3000/tcp": LOCAL}, web="", inside="200")
+    assert code == 1
+    assert "lets /umami/api/auth/login through" in output
+    assert calls == []
+    code, output, calls = run(tmp_path / "second", {"3000/tcp": LOCAL}, web="", inside="")
+    assert code == 1
+    assert "does not run" in output
+
+
+def test_the_domain_comes_from_mcplain_domain_of_env_file(tmp_path: Path) -> None:
+    """Without an argument, the tracked website is MCPLAIN_DOMAIN of .env"""
+
+    code, output, calls = run(tmp_path, {"3000/tcp": LOCAL}, web="", domain=[], env_file="MCPLAIN_DOMAIN=essai.example.com\n")
+    assert code == 0, output
+    assert "website essai.example.com tracked" in output

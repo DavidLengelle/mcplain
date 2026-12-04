@@ -1,7 +1,16 @@
 #!/bin/sh
 # For David only: adds the missing secrets to .env with random values, and never replaces a value already there.
 # It prints the names of the keys it adds, never a value. Run it from anywhere, then: docker compose up -d --build
+# On a server, after copying a model of deploy/env/ to .env: scripts/init-secrets.sh --production (no bench account, no dev
+# profile, and MCPLAIN_ALLOW_BENCH_ROLE=true is refused).
 set -eu
+
+MODE=development
+case "${1:-}" in
+    "") ;;
+    --production) MODE=production ;;
+    *) echo "init-secrets: unknown option $1 (only --production)" >&2; exit 1 ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/.env"
@@ -41,6 +50,22 @@ for NAME_TO_FILL in $SECRETS; do
     echo "init-secrets: added $NAME_TO_FILL"
     ADDED=$((ADDED + 1))
 done
+
+if [ "$MODE" = production ]; then
+    if grep -Eq "^MCPLAIN_ALLOW_BENCH_ROLE=" "$ENV_FILE" && ! grep -Eq "^MCPLAIN_ALLOW_BENCH_ROLE=false$" "$ENV_FILE"; then
+        echo "init-secrets: MCPLAIN_ALLOW_BENCH_ROLE must be false on a server: fix .env (the secrets above are kept)." >&2
+        exit 1
+    fi
+    if ! grep -Eq "^MCPLAIN_ALLOW_BENCH_ROLE=" "$ENV_FILE"; then
+        set_line MCPLAIN_ALLOW_BENCH_ROLE false
+        echo "init-secrets: added MCPLAIN_ALLOW_BENCH_ROLE (false: no bench account on a server)"
+        ADDED=$((ADDED + 1))
+    fi
+    if [ "$ADDED" -eq 0 ]; then
+        echo "init-secrets: nothing to add, every secret is already set."
+    fi
+    exit 0
+fi
 
 if ! grep -Eq "^MCPLAIN_BENCH_EMAIL=.+" "$ENV_FILE"; then
     set_line MCPLAIN_BENCH_EMAIL "bench-$(openssl rand -hex 4)@bench.mcplain.invalid"

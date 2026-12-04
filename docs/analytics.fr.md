@@ -119,13 +119,15 @@ Umami reçoit aussi `CLIENT_IP_HEADER=x-mcplain-visitor-ip`, `SALT_ROTATION=day`
 Umami crée tout seul un compte `admin` avec le mot de passe public `umami`. **Juste après le premier démarrage** :
 
 ```
-scripts/umami-first-setup.sh mcplain.dev
+scripts/umami-first-setup.sh
 ```
 
-(le domaine du site ; `localhost` par défaut, sur ta machine). Le script :
+(le domaine du site : l'argument s'il est donné, sinon `MCPLAIN_DOMAIN` de `.env` sur un serveur, sinon `localhost` sur ta
+machine). Le script :
 
 1. **refuse de tourner** si le tableau est publié ailleurs que sur `127.0.0.1`, si le site est publié ailleurs que sur
-   `127.0.0.1`, ou si le site laisse passer vers Umami un autre chemin que les deux prévus ;
+   `127.0.0.1`, ou si le site laisse passer vers Umami un autre chemin que les deux prévus. Sur un serveur, le site ne publie
+   aucun port (seul Caddy en publie, `docs/deploy.fr.md`) : le script pose alors la question au conteneur du site lui-même ;
 2. se connecte avec `admin` / `umami` (s'arrête si ce mot de passe ne marche plus : il a déjà été changé) ;
 3. te demande le nouveau mot de passe **sans l'afficher**, deux fois, 12 caractères au moins. Il n'est jamais dans `.env`, ni sur
    une ligne de commande, ni à l'écran, ni dans un journal : il passe à `curl` par un fichier temporaire (droits 600, effacé à la
