@@ -1,0 +1,39 @@
+# The HTTPS relay of MCPlain: the only container that publishes ports, and it talks to the website only.
+# Certificates come from Let's Encrypt: MCPLAIN_ACME_CA is its test authority in rehearsal, the real one in production.
+# No access log, and the filter below takes the visitor address out of the error logs (no address in clear in the logs).
+# HTTP/3 is off on purpose for the first day (protocols h1 h2): one UDP port less to open and to test.
+# Caddy trusts no relay before it: it drops any X-Forwarded-For sent by a visitor and writes the real address.
+# Guide: docs/deploy.fr.md. Checked by caddy validate in the pinned container (api/tests/test_deploy.py).
+{
+	admin off
+	acme_ca {$MCPLAIN_ACME_CA}
+	servers {
+		protocols h1 h2
+	}
+	log default {
+		output stderr
+		format filter {
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers>X-Forwarded-For delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			remote_ip delete
+			remote_addr delete
+			client_ip delete
+		}
+	}
+}
+
+{$MCPLAIN_DOMAIN} {
+	request_body {
+		max_size 1MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-Via
+	}
+	reverse_proxy web:3000
+}

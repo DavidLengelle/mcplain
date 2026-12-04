@@ -1,0 +1,10 @@
+# Nightly encrypted backup of MCPlain (deploy/server/backup.sh). Installed by the guide: docs/deploy.fr.md.
+[Unit]
+Description=MCPlain encrypted backup of the databases
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/mcplain
+ExecStart=/srv/mcplain/deploy/server/backup.sh daily

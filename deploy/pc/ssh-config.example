@@ -1,0 +1,21 @@
+# Lines to add to ~/.ssh/config on the PC of David (WSL), without removing what is already there.
+# A key kept for the MCPlain servers only: never loaded in an SSH agent (IdentityAgent none), so a program that runs on the
+# PC cannot borrow it without its passphrase. Replace the two addresses by the IPv4 addresses shown by OVH.
+# Guide: docs/deploy.fr.md. Claude never uses these hosts.
+
+Host mcplain-essai mcplain-prod
+    User david
+    IdentityFile ~/.ssh/mcplain_ed25519
+    IdentitiesOnly yes
+    IdentityAgent none
+    AddKeysToAgent no
+    ForwardAgent no
+    ForwardX11 no
+    UserKnownHostsFile ~/.ssh/known_hosts_mcplain
+    StrictHostKeyChecking ask
+
+Host mcplain-essai
+    HostName 203.0.113.10
+
+Host mcplain-prod
+    HostName 203.0.113.20

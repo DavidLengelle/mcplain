@@ -1,0 +1,170 @@
+# Production overlay of compose.yaml, for the rehearsal (essai.mcplain.dev) and the production (mcplain.dev).
+# It is never used on a development machine. The .env of the server turns it on with
+# COMPOSE_FILE=compose.yaml:deploy/compose.prod.yaml, so every docker compose command of the server reads it.
+# Guide: docs/deploy.fr.md. Static tests: api/tests/test_deploy.py.
+#
+# What it changes:
+# - Caddy is the only container that publishes ports (80 and 443). It talks to the website only.
+# - The API, the website and the counter publish nothing. Umami and Mailpit stay on 127.0.0.1, reached by SSH tunnel.
+# - front, back and umami_web become internal networks: no service on them has a way out to Internet.
+# - The dispatcher, the writer and the postman go out through their own nginx relay only, which lets through a fixed list
+#   of names (deploy/egress/). Each relay holds the real names as DNS aliases on a network of its client alone.
+# - One setting, MCPLAIN_DOMAIN, gives the public URL, the allowed origin, the sender of the mails and the site of Caddy.
+# - Settings forced here, never read from .env: two relays before the website, no bench role, no CREATEDB.
+
+x-closed: &closed
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+
+x-relay: &relay
+  <<: *closed
+  image: nginx:1.30.8-alpine-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900
+  entrypoint: ["nginx", "-c", "/etc/mcplain/egress.conf"]
+  user: "101:101"
+  tmpfs:
+    - /tmp
+    - /var/cache/nginx
+
+services:
+  caddy:
+    <<: *closed
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      MCPLAIN_DOMAIN: ${MCPLAIN_DOMAIN:?set MCPLAIN_DOMAIN in .env}
+      MCPLAIN_ACME_CA: ${MCPLAIN_ACME_CA:?set MCPLAIN_ACME_CA in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs:
+      - /tmp
+    networks:
+      - edge
+      - caddy_web
+    depends_on:
+      web:
+        condition: service_healthy
+
+  migrate:
+    environment:
+      MCPLAIN_APP_CREATEDB: "false"
+
+  api:
+    environment:
+      MCPLAIN_PUBLIC_URL: https://${MCPLAIN_DOMAIN:?set MCPLAIN_DOMAIN in .env}
+      MCPLAIN_CORS_ORIGINS: https://${MCPLAIN_DOMAIN:?set MCPLAIN_DOMAIN in .env}
+      MCPLAIN_TRUSTED_PROXY_HOPS: "2"
+      MCPLAIN_ALLOW_BENCH_ROLE: "false"
+    ports: !reset []
+
+  guichet:
+    environment:
+      MCPLAIN_PUBLIC_URL: https://${MCPLAIN_DOMAIN:?set MCPLAIN_DOMAIN in .env}
+      MCPLAIN_TRUSTED_PROXY_HOPS: "2"
+
+  web:
+    environment:
+      MCPLAIN_TRUSTED_PROXY_HOPS: "2"
+    ports: !reset []
+    networks:
+      - caddy_web
+
+  dispatcher:
+    networks:
+      - egress_fetch
+    depends_on:
+      egress-fetch:
+        condition: service_started
+
+  redacteur:
+    networks:
+      - egress_ai
+    depends_on:
+      egress-ai:
+        condition: service_started
+
+  facteur:
+    environment:
+      MCPLAIN_PUBLIC_URL: https://${MCPLAIN_DOMAIN:?set MCPLAIN_DOMAIN in .env}
+      MCPLAIN_SMTP_FROM: MCPlain <no-reply@${MCPLAIN_DOMAIN:?set MCPLAIN_DOMAIN in .env}>
+      MCPLAIN_SMTP_HOST: ${MCPLAIN_SMTP_HOST:?set MCPLAIN_SMTP_HOST in .env}
+      MCPLAIN_SMTP_PORT: ${MCPLAIN_SMTP_PORT:?set MCPLAIN_SMTP_PORT in .env}
+      MCPLAIN_SMTP_STARTTLS: ${MCPLAIN_SMTP_STARTTLS:?set MCPLAIN_SMTP_STARTTLS in .env}
+    networks:
+      - egress_mail
+
+  mailpit:
+    networks:
+      - mailpit_admin
+
+  umami:
+    networks:
+      - umami_admin
+
+  egress-fetch:
+    <<: *relay
+    volumes:
+      - ./deploy/egress/fetch.conf:/etc/mcplain/egress.conf:ro
+    networks:
+      egress_fetch:
+        aliases:
+          - api.github.com
+          - codeload.github.com
+          - registry.npmjs.org
+          - pypi.org
+          - files.pythonhosted.org
+          - api.osv.dev
+      outbound: {}
+
+  egress-ai:
+    <<: *relay
+    volumes:
+      - ./deploy/egress/ai.conf:/etc/mcplain/egress.conf:ro
+    networks:
+      egress_ai:
+        aliases:
+          - api.anthropic.com
+      outbound: {}
+
+  egress-mail:
+    <<: *relay
+    profiles:
+      - smtp
+    volumes:
+      - ./deploy/egress/mail.conf:/etc/mcplain/egress.conf:ro
+    networks:
+      egress_mail:
+        aliases:
+          - smtp.tem.scaleway.com
+      outbound: {}
+
+networks:
+  front:
+    internal: true
+  back:
+    internal: true
+  umami_web:
+    internal: true
+  caddy_web:
+    internal: true
+  egress_fetch:
+    internal: true
+  egress_ai:
+    internal: true
+  egress_mail:
+    internal: true
+  edge: {}
+  outbound: {}
+  umami_admin: {}
+  mailpit_admin: {}
+
+volumes:
+  caddy_data:
+  caddy_config:
