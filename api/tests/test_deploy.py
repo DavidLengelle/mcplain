@@ -330,6 +330,17 @@ def test_the_atelier_keeps_no_network() -> None:
     assert "atelier" not in (DEPLOY / "compose.prod.yaml").read_text(encoding="utf-8")
 
 
+def test_no_deploy_file_is_ignored_by_git() -> None:
+    """Every file of deploy/ reaches the repository, even against a global ignore rule such as env/"""
+
+    files = [str(path.relative_to(REPOSITORY)) for path in sorted(DEPLOY.rglob("*")) if path.is_file()]
+    assert files
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--verbose", *files], cwd=REPOSITORY, capture_output=True, text=True, check=False
+    )
+    assert ignored.returncode == 1, ignored.stdout
+
+
 def test_the_env_models_hold_no_secret() -> None:
     """The two models give no value to a secret, never allow the bench role, and turn the overlay on"""
 
