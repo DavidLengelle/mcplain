@@ -72,7 +72,9 @@ Le facteur (`api/src/mcplain_api/facteur.py`, service `facteur`) est le **seul**
   une clé ni un texte de tiers.
 - Une fois par minute, il calcule le solde estimé du crédit Anthropic et envoie un seul e-mail à l'admin quand il passe sous
   `MCPLAIN_BALANCE_ALERT_USD` (séance 9c-2, `docs/admin.fr.md`, section 6).
-- Il ne donne jamais le mot de passe SMTP sans STARTTLS.
+- Il ne donne jamais le compte SMTP sans STARTTLS : avec un identifiant ou un mot de passe SMTP et sans STARTTLS, il refuse même
+  de démarrer. Avec STARTTLS, un serveur qui ne le propose pas, un certificat inconnu ou fait pour un autre nom l'arrête avant
+  tout envoi, sans repli en clair (`api/tests/test_facteur_tls.py`).
 
 Les modèles d'e-mails sont dans `api/src/mcplain_api/mail_texts/en.json` et `fr.json`.
 

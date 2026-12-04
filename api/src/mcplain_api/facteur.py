@@ -18,7 +18,7 @@ from functools import cache
 from pathlib import Path
 from types import FrameType
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -85,6 +85,14 @@ class FacteurSettings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @model_validator(mode="after")
+    def credentials_need_starttls(self) -> "FacteurSettings":
+        """Refuse to start with an SMTP user or password but without STARTTLS: they would cross the network in clear"""
+
+        if (self.smtp_user is not None or self.smtp_password is not None) and not self.smtp_starttls:
+            raise ValueError("MCPLAIN_SMTP_STARTTLS must be true when MCPLAIN_SMTP_USER or MCPLAIN_SMTP_PASSWORD is set")
+        return self
 
 
 @dataclass
@@ -195,14 +203,15 @@ def balance_message(settings: FacteurSettings, balance: Balance) -> EmailMessage
 
 
 def send_with_smtp(settings: FacteurSettings, message: EmailMessage) -> None:
-    """Send one mail; the password is only ever given over STARTTLS"""
+    """Send one mail; with STARTTLS, a server without it, a bad certificate or another host name stops before any mail"""
 
     with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=SMTP_TIMEOUT_SECONDS) as smtp:
         if settings.smtp_starttls:
             smtp.starttls(context=ssl.create_default_context())
-        if settings.smtp_user and settings.smtp_password is not None:
+        if settings.smtp_user or settings.smtp_password is not None:
             if not settings.smtp_starttls:
-                raise smtplib.SMTPException("refusing to send the SMTP password without STARTTLS")
+                raise smtplib.SMTPException("refusing to send the SMTP credentials without STARTTLS")
+        if settings.smtp_user and settings.smtp_password is not None:
             smtp.login(settings.smtp_user, settings.smtp_password.get_secret_value())
         smtp.send_message(message)
 

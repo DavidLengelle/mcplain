@@ -228,7 +228,7 @@ def test_an_admin_mail_that_fails_is_tried_again_later(sessions: sessionmaker) -
 
 
 def test_the_password_is_never_sent_without_starttls() -> None:
-    """With a password and without STARTTLS, the postman refuses to log in"""
+    """With a password and without STARTTLS (settings changed after startup), the postman still refuses to log in"""
 
     from mcplain_api.facteur import send_with_smtp
 
@@ -254,7 +254,8 @@ def test_the_password_is_never_sent_without_starttls() -> None:
         def send_message(self, message: EmailMessage) -> None:
             """Accept the mail"""
 
-    settings = facteur_settings(smtp_user="mcplain", smtp_password=TEST_PASSWORD, smtp_starttls=False)
+    settings = facteur_settings(smtp_user="mcplain", smtp_password=TEST_PASSWORD, smtp_starttls=True)
+    settings.smtp_starttls = False
     message = outbox_message(settings, "verify_email", "en", "ada@example.com", LINK)
     original = smtplib.SMTP
     smtplib.SMTP = Server
