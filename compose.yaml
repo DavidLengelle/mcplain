@@ -31,6 +31,8 @@ services:
       MCPLAIN_GUICHET_DB_PASSWORD: ${MCPLAIN_GUICHET_DB_PASSWORD:?run scripts/init-secrets.sh}
       MCPLAIN_FACTEUR_DB_PASSWORD: ${MCPLAIN_FACTEUR_DB_PASSWORD:?run scripts/init-secrets.sh}
       MCPLAIN_UMAMI_DB_PASSWORD: ${MCPLAIN_UMAMI_DB_PASSWORD:?run scripts/init-secrets.sh}
+      # Development only: the stack tests create their own databases as mcplain_app. deploy/compose.prod.yaml sets "false".
+      MCPLAIN_APP_CREATEDB: "true"
     networks:
       - back
     read_only: true

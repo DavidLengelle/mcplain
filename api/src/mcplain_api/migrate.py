@@ -20,10 +20,11 @@ PASSWORD_PATTERN = re.compile(r"^[A-Za-z0-9_-]{24,256}$")
 POSTGRESQL_PREFIX = "postgresql"
 UMAMI_ROLE = "umami"
 UMAMI_DATABASE = "umami"
+APP_ROLE = "mcplain_app"
 
 
 class MigrateSettings(BaseSettings):
-    """Class that holds the owner URL of the database, the passwords of the three service roles and the one of Umami"""
+    """Class that holds the owner URL of the database, the passwords of the roles, and whether the app role may create databases"""
 
     model_config = SettingsConfigDict(populate_by_name=True, extra="ignore")
 
@@ -32,6 +33,7 @@ class MigrateSettings(BaseSettings):
     guichet_password: SecretStr = Field(validation_alias="MCPLAIN_GUICHET_DB_PASSWORD")
     facteur_password: SecretStr = Field(validation_alias="MCPLAIN_FACTEUR_DB_PASSWORD")
     umami_password: SecretStr = Field(validation_alias="MCPLAIN_UMAMI_DB_PASSWORD")
+    app_createdb: bool = Field(default=False, validation_alias="MCPLAIN_APP_CREATEDB")
 
     @field_validator("app_password", "guichet_password", "facteur_password", "umami_password")
     @classmethod
@@ -66,6 +68,17 @@ def set_role_passwords(engine: Engine, passwords: dict[str, str]) -> None:
         connection.close()
 
 
+def set_app_createdb(engine: Engine, allowed: bool, role: str = APP_ROLE) -> None:
+    """Give or take the right to create databases to the app role: only the stack tests of development need it"""
+
+    keyword = "NOCREATEDB"
+    if allowed:
+        keyword = "CREATEDB"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        cursor = connection.connection.driver_connection.cursor()
+        cursor.execute(sql.SQL("ALTER ROLE {} " + keyword).format(sql.Identifier(role)))
+
+
 def prepare_umami(engine: Engine, password: str, role: str = UMAMI_ROLE, database: str = UMAMI_DATABASE) -> None:
     """Create the role and the database of Umami once, outside Alembic; only this role may connect to that database"""
 
@@ -86,7 +99,7 @@ def prepare_umami(engine: Engine, password: str, role: str = UMAMI_ROLE, databas
 
 
 def main() -> int:
-    """Run alembic upgrade head, then set the passwords of the service roles on PostgreSQL"""
+    """Run alembic upgrade head, then set the passwords and the database right of the service roles on PostgreSQL"""
 
     settings = MigrateSettings()
     config = Config(str(Path(os.environ.get(ALEMBIC_INI_ENV, DEFAULT_ALEMBIC_INI))))
@@ -95,6 +108,7 @@ def main() -> int:
     if settings.database_url.startswith(POSTGRESQL_PREFIX):
         engine = make_engine(settings.database_url)
         set_role_passwords(engine, settings.role_passwords())
+        set_app_createdb(engine, settings.app_createdb)
         prepare_umami(engine, settings.umami_password.get_secret_value())
         engine.dispose()
     print("migrate: database up to date, service roles and the database of Umami ready")

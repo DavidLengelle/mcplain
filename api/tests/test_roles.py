@@ -36,7 +36,7 @@ from mcplain_api.db import (
 )
 from mcplain_api import reports as reports_module
 from mcplain_api.facteur import Facteur, FacteurSettings
-from mcplain_api.migrate import prepare_umami, set_role_passwords
+from mcplain_api.migrate import MigrateSettings, prepare_umami, set_app_createdb, set_role_passwords
 from mcplain_api.quota import Visitor, VisitorKind, take_slot
 from mcplain_api.reports import reports_list, send_report
 
@@ -108,6 +108,37 @@ def test_no_service_role_is_powerful(database: str) -> None:
         ).fetchall()
     assert {row[0] for row in rows} == set(TEST_PASSWORDS)
     assert all(row[1:] == (False, False, False) for row in rows)
+
+
+def app_may_create_databases(database: str) -> bool:
+    """Return whether the app role holds CREATEDB, read as that role"""
+
+    with connect(database, "mcplain_app") as connection:
+        return connection.execute("SELECT rolcreatedb FROM pg_roles WHERE rolname = current_user").fetchone()[0]
+
+
+def test_migrate_takes_createdb_from_the_app_role_unless_told(database: str) -> None:
+    """Without MCPLAIN_APP_CREATEDB the app role loses CREATEDB, as in production; the development stack gives it back"""
+
+    admin_url = make_url(os.environ[ADMIN_URL_VARIABLE]).set(database=database).render_as_string(hide_password=False)
+    engine = make_engine(admin_url)
+    try:
+        settings = MigrateSettings(
+            database_url=admin_url,
+            app_password=TEST_PASSWORDS["mcplain_app"],
+            guichet_password=TEST_PASSWORDS["mcplain_guichet"],
+            facteur_password=TEST_PASSWORDS["mcplain_facteur"],
+            umami_password="test-only-umami-password-0123456789",
+        )
+        assert settings.app_createdb is False
+        set_app_createdb(engine, settings.app_createdb)
+        assert app_may_create_databases(database) is False
+        with connect(database, "mcplain_app") as connection:
+            assert denied(connection, 'CREATE DATABASE "mcplain_never_created"')
+    finally:
+        set_app_createdb(engine, True)
+        engine.dispose()
+    assert app_may_create_databases(database) is True
 
 
 def test_the_app_role_never_reads_the_accounts_nor_the_outbox(database: str) -> None:
