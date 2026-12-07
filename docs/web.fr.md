@@ -152,13 +152,42 @@ Sur certaines machines (celles de GitHub Actions par exemple), `localhost` dési
 | `pnpm build` | Construit la version de production (`.next/standalone`). |
 | `pnpm start` | Lance la version construite sur localhost:3000. |
 | `pnpm test:e2e` | Construit, puis lance Playwright (Chromium) avec une API simulée. |
-| `pnpm test:stack` | Playwright sur la vraie pile : compose et le site doivent tourner. |
+| `pnpm test:stack` | Construit une pile jetable (`mcplain-stack`), y lance Playwright, puis la détruit (section 5 bis). |
 
 Playwright a besoin d'un Chromium : `pnpm exec playwright install --only-shell chromium`.
 Sur Ubuntu, Chromium demande aussi deux bibliothèques système : `sudo apt install libnss3 libnspr4`.
 
 Avec Docker, le site tourne dans la pile : `docker compose up -d --build`, puis http://127.0.0.1:3000.
-Si un autre projet occupe déjà le port 3000, choisis-en un autre dans `.env` : `MCPLAIN_WEB_PORT=3010`, puis http://127.0.0.1:3010. Les tests docker et `pnpm test:stack` lisent ce réglage.
+Si un autre projet occupe déjà le port 3000, choisis-en un autre dans `.env` : `MCPLAIN_WEB_PORT=3010`, puis http://127.0.0.1:3010. Les tests docker lisent ce réglage.
+
+## 5 bis. Les tests de pile, sur une pile jetable
+
+```
+cd web
+pnpm test:stack            # tous les tests de pile
+pnpm test:stack quota      # seulement quota.spec.ts (les arguments vont à Playwright)
+```
+
+La commande lance `scripts/stack-test.sh`. Ta pile de développement n'est jamais touchée :
+
+1. Le script s'arrête tout de suite si `COMPOSE_PROJECT_NAME`, `COMPOSE_FILE`, `COMPOSE_ENV_FILES` ou `COMPOSE_PROFILES` sont
+   définis dans le shell.
+2. Il note l'état de ta pile de développement (projet `mcplain`) : conteneurs, volumes, images, et le nombre de lignes de
+   `signup_counts` et du journal admin, lu dans une transaction en lecture seule.
+3. Il écrit un fichier d'env temporaire (droits 600) : secrets tirés au hasard, clé Anthropic vide. Il ne lit jamais `.env`.
+   Chaque commande `docker compose` reçoit `-p mcplain-stack`, les deux fichiers compose et `--env-file`, dans un
+   environnement vide : ni `.env` ni une variable du shell n'atteint la pile jetable.
+4. Il construit les images `:stack` (jamais `:dev`), démarre Umami, y crée le site suivi depuis l'intérieur du conteneur, puis
+   démarre toute la pile : le site sur http://127.0.0.1:3410, Mailpit sur http://127.0.0.1:8425, ni l'API ni Umami ne
+   publient de port.
+5. Il vérifie dans le rédacteur que la clé est vide (sans jamais l'afficher), sinon il s'arrête avant tout test.
+6. Il lance Playwright. Chaque test pose Do Not Track et échoue si une page envoie une visite à Umami ; seul le test de comptage
+   d'Umami l'enlève, et il vise l'Umami jetable.
+7. Il détruit tout, même si un test échoue : il vérifie d'abord que le projet visé s'appelle `mcplain-stack`, puis
+   `down --volumes`, les ateliers du dispatcher `stack`, les quatre images `:stack`, `var/jobs-stack` et le fichier d'env.
+8. Il compare l'état de ta pile de développement avec l'étape 2, et échoue si une ligne a disparu ou changé.
+
+Mesure du 7 décembre 2026 : 12 tests en 3,2 minutes, 4 min 30 s en tout avec la construction des images.
 
 ## 6. Afficher un texte venu d'un tiers
 

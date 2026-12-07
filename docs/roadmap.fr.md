@@ -436,14 +436,21 @@ gris ».
 - [x] Séance 11b : `os.open` reconnu (lecture seulement avec des constantes de lecture de `os`).
 - [x] Séance 11b : inventaire des fonctions de base fait et mesuré, ajouts dans les tables du moteur (voir plus haut).
 
-- [ ] Deux tests de pile échouent depuis le mode téléphone de la séance 10b (constaté le 4 décembre 2026, sans lien avec la
+- [x] Deux tests de pile échouent depuis le mode téléphone de la séance 10b (constaté le 4 décembre 2026, sans lien avec la
       séance 12) : `quota.spec.ts` (visiteur sans compte, et compte avec ses dix analyses). L'aide `screens` de
       `web/tests/e2e/stack/helpers.ts` attend `[data-testid=quota-counter]` visible à toutes les largeurs, mais l'en-tête du mode
       téléphone montre « 2/3 » et cache le compteur complet. À corriger avec l'accord de David (le test, pas le site).
-- [ ] Les tests de pile ne doivent effacer que leurs propres lignes (`stack/admin.spec.ts` vide `signup_counts`). Constaté le
+      Corrigé le 7 décembre 2026 (complément de la séance 12) : le test, pas le site. En mode téléphone (390×900 et 1280×480),
+      il vérifie la barre de 64 px, « 3/3 » (ou « 10/10 »), la phrase pour les lecteurs d'écran et le compteur complet du menu.
+- [x] Les tests de pile ne doivent effacer que leurs propres lignes (`stack/admin.spec.ts` vide `signup_counts`). Constaté le
       25 novembre 2026 sur la pile locale : ce test vide toute la table `signup_counts` (`resetSignups` de
       `web/tests/e2e/stack/helpers.ts`), laisse 2 lignes dans `admin_actions` (blocage et déblocage par l'admin de test), 2 jetons
       `2fa-*` dans `auth.verification` (ils expirent seuls) et envoie ses visites à Umami (pas de Do Not Track).
+      Traité le 7 décembre 2026 (complément de la séance 12) : `pnpm test:stack` construit une pile jetable `mcplain-stack`
+      (images `:stack`, ports 3410 et 8425, clé Anthropic vide vérifiée dans le rédacteur), la détruit avec son volume même si un
+      test échoue, et compare la pile de développement avant et après (identique : 68 lignes, comptes 2 et 13). Do Not Track
+      dans chaque test, sauf le comptage de l'Umami jetable. Plus aucun test n'efface une ligne du journal admin. Guide :
+      `docs/web.fr.md`, section 5 bis.
 
 ## RETOUCHES DE TEXTES (avec l'accord de David)
 

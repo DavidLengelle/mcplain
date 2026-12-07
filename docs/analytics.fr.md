@@ -158,8 +158,10 @@ d'autre ne peut y passer. Ferme-le (Ctrl+C) quand tu as fini. **Jamais** de port
   note ce qu'il reçoit : chemin de rapport normalisé, aucun cookie ni stockage, rien depuis `/admin` et `/account`, rien avec Do Not
   Track ni Global Privacy Control, seulement deux chemins sous `/umami`, en-tête d'adresse écrasé. Le banc n'est pas alourdi : la CI
   du banc ne démarre pas Umami.
-- `cd web && pnpm test:stack` (`stack/umami.spec.ts`) : avec le **vrai** Umami de la pile, une visite de rapport est rangée sous
-  `/fr/analyses/[id]`, sans paramètre, rien depuis `/admin`, aucun cookie d'Umami. Sauté si Umami n'est pas réglé.
+- `cd web && pnpm test:stack` (`stack/umami.spec.ts`) : avec le **vrai** Umami de la pile jetable (réglé par le script), une
+  visite de rapport est rangée sous `/fr/analyses/[id]`, sans paramètre, rien depuis `/admin`, aucun cookie d'Umami ; avec Do Not
+  Track, le script se charge et n'envoie rien. Tous les autres tests de pile posent Do Not Track : aucune visite n'atteint
+  l'Umami de ta pile de développement.
 - `cd api && uv run pytest tests/test_compose_accounts.py tests/test_umami_setup.py` : secrets, image épinglée, port local,
   réseaux ; le script de premier réglage refuse un tableau publié ailleurs et ne met jamais le mot de passe sur une ligne de commande.
 - `cd api && uv run pytest -m docker tests/test_compose.py` : le conteneur Umami est fermé ; `-m postgres` : les droits entre les

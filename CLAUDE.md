@@ -335,12 +335,24 @@ pnpm lint
 pnpm typecheck
 pnpm test         # Vitest and Testing Library
 pnpm test:e2e     # next build, then Playwright (Chromium) with a simulated API
-pnpm test:stack   # Playwright on the real stack: compose and the site must be running
+pnpm test:stack   # builds a throwaway stack (project mcplain-stack), runs Playwright on it, then destroys it
 ```
 
 `pnpm test:e2e` needs `pnpm exec playwright install --only-shell chromium` once (and, on Ubuntu,
 `libnss3` and `libnspr4`). The website container: `docker compose up -d --build`, then
-`http://127.0.0.1:3000`, or the port set by `MCPLAIN_WEB_PORT` in `.env` (the compose tests and `pnpm test:stack` read it too).
+`http://127.0.0.1:3000`, or the port set by `MCPLAIN_WEB_PORT` in `.env` (the compose tests read it too).
+
+`pnpm test:stack` runs `scripts/stack-test.sh`, the only way to run the stack tests; `playwright.stack.config.ts` refuses to
+start without it. The script builds its own stack from the tree: project `mcplain-stack` named with `-p` in every docker compose
+command, the overlay `web/tests/e2e/stack/compose.stack.yaml` (images tagged `:stack`, never `:dev`), a temporary env file
+given with `--env-file` in a clean environment (random secrets, empty Anthropic key, checked inside the writer before any
+test), the website on `127.0.0.1:3410` and Mailpit on `127.0.0.1:8425`. It destroys the stack with its volume, its ateliers
+(label `mcplain.dispatcher=stack`) and its `:stack` images, even when a test fails, and only after checking the project name.
+The development stack is never written: the script compares its containers, volumes, images and the rows of `signup_counts`
+and `admin_actions` (read-only transaction) before and after, and fails on any difference. Every stack test takes `test`
+from `stack/fixtures.ts` (Do Not Track, and a failure on any visit sent to Umami), except the counting test of the throwaway
+Umami. No stack test erases a row of `admin_actions`. Tests: `api/tests/test_stack_script.py`,
+`web/tests/unit/stack-tests.test.ts`.
 
 ## Code style
 
