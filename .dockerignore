@@ -18,3 +18,4 @@ web/playwright-report
 web/blob-report
 web/next-env.d.ts
 web/*.tsbuildinfo
+web/playwright*.config.ts
