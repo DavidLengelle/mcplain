@@ -11,7 +11,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "pnpm build && playwright test",
-    "test:stack": "playwright test --config playwright.stack.config.ts"
+    "test:stack": "bash ../scripts/stack-test.sh"
   },
   "dependencies": {
     "altcha": "3.5.0",

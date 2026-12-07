@@ -1,7 +1,6 @@
-import { expect, test } from "@playwright/test";
-
 import { settle, watchConsole } from "../console-watch";
 
+import { expect, test } from "./fixtures";
 import { site } from "./helpers";
 
 test.describe("on the Docker stack, in plain http, with a French browser", () => {

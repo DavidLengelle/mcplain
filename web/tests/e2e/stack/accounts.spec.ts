@@ -1,8 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
-
+import { expect, test } from "./fixtures";
 import { cleanUp, linkOf, resetSignups, RESULTS, screens, signIn, site, waitForMail } from "./helpers";
 
 const PASSWORD = "first password, long enough";

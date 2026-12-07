@@ -4,8 +4,13 @@ import { join } from "node:path";
 
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
-const MAILPIT = process.env.MCPLAIN_MAILPIT_URL ?? "http://127.0.0.1:8025";
+import { STACK_MAILPIT, STACK_PROJECT, stackEnvFile } from "./stack";
+
+const MAILPIT = STACK_MAILPIT;
 const REPOSITORY = join(__dirname, "..", "..", "..", "..");
+const OVERLAY = join(__dirname, "compose.stack.yaml");
+const DOCKER_VARIABLES = ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"];
+const PHONE_WIDTH = 768;
 export const SCREENS = join(__dirname, "..", "..", "..", "test-results", "screens");
 export const RESULTS = join(__dirname, "..", "..", "..", "test-results");
 const THEMES = ["light", "dark"] as const;
@@ -86,14 +91,25 @@ export async function signIn(page: Page, baseURL: string | undefined, email: str
   await page.getByRole("button", { name: "SE CONNECTER" }).click();
 }
 
-export async function screens(page: Page, baseURL: string | undefined, path: string, name: string, ready: string) {
+export async function screens(
+  page: Page,
+  baseURL: string | undefined,
+  path: string,
+  name: string,
+  ready: string,
+  phoneReady: string = ready,
+) {
   mkdirSync(SCREENS, { recursive: true });
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
+      let selector = ready;
+      if (width < PHONE_WIDTH) {
+        selector = phoneReady;
+      }
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(site(baseURL, path));
-      await expect(page.locator(ready).first()).toBeVisible();
+      await expect(page.locator(selector).first()).toBeVisible();
       await page.screenshot({ path: join(SCREENS, `${name}-${theme}-${width}.png`), fullPage: true });
     }
   }
@@ -101,11 +117,32 @@ export async function screens(page: Page, baseURL: string | undefined, path: str
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-export function psql(statement: string): string {
-  return execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "mcplain", "-d", "mcplain", "-At", "-c", statement], {
+function dockerEnvironment(): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV };
+  for (const name of DOCKER_VARIABLES) {
+    const value = process.env[name];
+    if (value !== undefined) {
+      environment[name] = value;
+    }
+  }
+  return environment;
+}
+
+function stackSql(database: string, statement: string): string {
+  const compose = ["compose", "-p", STACK_PROJECT, "-f", join(REPOSITORY, "compose.yaml"), "-f", OVERLAY, "--env-file", stackEnvFile()];
+  return execFileSync("docker", [...compose, "exec", "-T", "postgres", "psql", "-U", "mcplain", "-d", database, "-At", "-c", statement], {
     cwd: REPOSITORY,
     encoding: "utf-8",
+    env: dockerEnvironment(),
   });
+}
+
+export function psql(statement: string): string {
+  return stackSql("mcplain", statement);
+}
+
+export function umamiSql(statement: string): string {
+  return stackSql("umami", statement).trim();
 }
 
 export function resetSignups(): void {

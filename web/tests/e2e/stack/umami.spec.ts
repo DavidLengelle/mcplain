@@ -1,14 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { expect, test } from "./fixtures";
+import { psql, umamiSql } from "./helpers";
 
-import { expect, test } from "@playwright/test";
+const SETTLE_MS = 3000;
 
-import { psql } from "./helpers";
-
-function umamiSql(statement: string): string {
-  return execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "mcplain", "-d", "umami", "-At", "-c", statement], {
-    encoding: "utf-8",
-  }).trim();
-}
+test.use({ tracking: true });
 
 function count(statement: string): number {
   return Number.parseInt(umamiSql(statement), 10);
@@ -16,7 +11,26 @@ function count(statement: string): number {
 
 test.beforeEach(async ({ request }) => {
   const script = await request.get("/umami/script.js");
-  test.skip(script.status() !== 200, "Umami is not set up on this stack (run scripts/umami-first-setup.sh)");
+  expect(script.status(), "the throwaway stack sets Umami up before the tests").toBe(200);
+});
+
+test.describe("with Do Not Track, as in every other stack test", () => {
+  test.use({ tracking: false });
+
+  test("the script of Umami loads and sends no visit", async ({ page }) => {
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/umami/api/send") {
+        sent.push(request.url());
+      }
+    });
+    const script = page.waitForResponse((response) => new URL(response.url()).pathname === "/umami/script.js");
+    await page.goto("/fr");
+    expect((await script).status()).toBe(200);
+    expect(await page.evaluate(() => navigator.doNotTrack)).toBe("1");
+    await page.waitForTimeout(SETTLE_MS);
+    expect(sent).toEqual([]);
+  });
 });
 
 test("the real Umami counts a report with its path cleaned, and nothing from the admin page, without cookie nor storage", async ({ page, context }) => {
@@ -37,7 +51,7 @@ test("the real Umami counts a report with its path cleaned, and nothing from the
   expect(count(`SELECT count(*) FROM website_event WHERE created_at >= '${since}' AND (url_path LIKE '%${analysis}%' OR url_query <> '' OR coalesce(referrer_path, '') LIKE '%${analysis}%');`)).toBe(0);
   await page.goto("/fr/admin");
   await page.goto("/account");
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(SETTLE_MS);
   expect(count(`SELECT count(*) FROM website_event WHERE created_at >= '${since}' AND (url_path LIKE '%admin%' OR url_path LIKE '%account%');`)).toBe(0);
   expect(answers).toEqual([200]);
   const cookies = (await context.cookies()).map((cookie) => cookie.name);

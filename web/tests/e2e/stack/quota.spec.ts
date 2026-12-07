@@ -1,11 +1,14 @@
-import { expect, test, type Page } from "@playwright/test";
-
+import { expect, test, type Page } from "./fixtures";
 import { cleanUp, linkOf, psql, resetCounters, resetSignups, screens, site, waitForMail } from "./helpers";
 
 const PASSWORD = "quota password, long enough";
 const CACHED = "uvx mcp-server-time==2026.11.11";
 const NEVER_ANALYZED = "npx -y is-number@7.0.0";
 const VERDICT_WAIT = 150_000;
+const PHONE_SIZES = [
+  { width: 390, height: 900 },
+  { width: 1280, height: 480 },
+] as const;
 
 function missingPackage(): string {
   return `npx -y @mcplain-demo/not-there-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}`;
@@ -16,6 +19,26 @@ async function analyze(page: Page, baseURL: string | undefined, input: string) {
   await page.locator("#home-input").fill(input);
   await page.locator("#analyser button[type=submit]").click();
   await expect(page).toHaveURL(/\/fr\/analyses\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+}
+
+async function phoneCounter(page: Page, baseURL: string | undefined, short: string, sentence: string, anonymous: boolean) {
+  let shared = 0;
+  if (anonymous) {
+    shared = 1;
+  }
+  for (const size of PHONE_SIZES) {
+    await page.setViewportSize(size);
+    await page.goto(site(baseURL, "/fr"));
+    await expect(page.locator("[data-phone-bar]")).toHaveCSS("height", "64px");
+    const compact = page.getByTestId("quota-compact");
+    await expect(compact.locator('[aria-hidden="true"]')).toHaveText(short);
+    await expect(compact.locator(".sr-only")).toHaveText(sentence);
+    await page.locator("[data-menu-button]").click();
+    const menu = page.locator("#phone-menu");
+    await expect(menu.getByTestId("quota-counter")).toContainText(sentence);
+    await expect(menu.getByTestId("shared-network")).toHaveCount(shared);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
 }
 
 async function analyzeToTheEnd(page: Page, baseURL: string | undefined, input: string) {
@@ -42,7 +65,8 @@ test("a visitor without account uses 3 analyses, then is offered an account, and
   await page.goto(site(baseURL, "/fr"));
   await expect(page.getByTestId("quota-counter")).toContainText("3 analyses restantes aujourd'hui");
   await expect(page.getByTestId("shared-network")).toBeVisible();
-  await screens(page, baseURL, "/fr", "quota-counter-anonymous", "[data-testid=quota-counter]");
+  await screens(page, baseURL, "/fr", "quota-counter-anonymous", "[data-testid=quota-counter]", "[data-testid=quota-compact]");
+  await phoneCounter(page, baseURL, "3/3", "3 analyses restantes aujourd'hui", true);
 
   for (let count = 0; count < 3; count += 1) {
     await analyzeToTheEnd(page, baseURL, missingPackage());
@@ -80,7 +104,8 @@ test("an account sees its ten analyses, finds them in its history, then clears i
   await page.goto(site(baseURL, "/fr"));
   await expect(page.getByTestId("quota-counter")).toContainText("10 analyses restantes aujourd'hui", { timeout: 15_000 });
   await expect(page.getByTestId("shared-network")).toHaveCount(0);
-  await screens(page, baseURL, "/fr", "quota-counter-account", "[data-testid=quota-counter]");
+  await screens(page, baseURL, "/fr", "quota-counter-account", "[data-testid=quota-counter]", "[data-testid=quota-compact]");
+  await phoneCounter(page, baseURL, "10/10", "10 analyses restantes aujourd'hui", false);
 
   await analyzeToTheEnd(page, baseURL, CACHED);
   await expect(page.locator("[data-from-cache]")).toBeVisible();

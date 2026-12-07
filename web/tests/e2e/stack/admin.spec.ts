@@ -1,5 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
-
+import { expect, test, type Page } from "./fixtures";
 import { cleanUp, psql, resetSignups, screens, signIn, site } from "./helpers";
 import { totpCode } from "./totp";
 
@@ -41,14 +40,9 @@ async function signOut(page: Page, baseURL: string | undefined): Promise<void> {
   await expect(page.getByTestId("header-sign-in")).toBeVisible();
 }
 
-async function otherPage(browser: Browser): Promise<Page> {
-  const context = await browser.newContext();
-  return context.newPage();
-}
-
 test("the admin turns on two-step verification, signs in with a code then a backup code, blocks and unblocks an account", async ({
   page,
-  browser,
+  otherPage,
   baseURL,
 }) => {
   const stamp = Date.now();
@@ -124,7 +118,7 @@ test("the admin turns on two-step verification, signs in with a code then a back
   await page.getByRole("button", { name: "VÉRIFIER" }).click();
   await expect(page.getByTestId("account-email")).toHaveText(admin, { timeout: 30_000 });
 
-  const visitor = await otherPage(browser);
+  const visitor = otherPage;
   await makeAccount(visitor, baseURL, target, "user");
   await page.waitForTimeout(SIGN_IN_WINDOW_MS);
   await signIn(visitor, baseURL, target, PASSWORD);
@@ -151,7 +145,6 @@ test("the admin turns on two-step verification, signs in with a code then a back
   await page.waitForTimeout(SIGN_IN_WINDOW_MS);
   await signIn(visitor, baseURL, target, PASSWORD);
   await expect(visitor.getByTestId("account-email")).toHaveText(target, { timeout: 30_000 });
-  await visitor.context().close();
 });
 
 const NOTE = "stack test 9c-2";
@@ -206,7 +199,7 @@ test("the admin reads the dials, enters a statement and is told plainly that a n
     await screens(page, baseURL, "/fr/admin", "admin-dashboard", "[data-testid=admin-top-dial]");
   } finally {
     psql(`DELETE FROM ai_texts WHERE id = '${textId}';`);
-    psql(`DELETE FROM admin_actions WHERE target_id IN (SELECT id::text FROM credit_entries WHERE note = '${NOTE}'); DELETE FROM credit_entries WHERE note = '${NOTE}';`);
+    psql(`DELETE FROM credit_entries WHERE note = '${NOTE}';`);
     if (sentBefore === "") {
       psql("UPDATE balance_alert SET sent_at = NULL WHERE id = 1;");
     } else {

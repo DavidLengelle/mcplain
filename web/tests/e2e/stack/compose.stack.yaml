@@ -1,0 +1,26 @@
+# Overlay of compose.yaml for the throwaway stack of the stack tests (project mcplain-stack), used by
+# scripts/stack-test.sh only. Built images are tagged :stack, never :dev, so the images of the development stack are
+# never replaced. The API and Umami publish no port; the website and Mailpit take their ports from the throwaway env file
+# (127.0.0.1:3410 and 127.0.0.1:8425). compose.yaml has no env_file: the throwaway env file given with --env-file is the
+# only source of the settings.
+
+services:
+  migrate:
+    image: mcplain-api:stack
+  api:
+    image: mcplain-api:stack
+    ports: !reset []
+  dispatcher:
+    image: mcplain-api:stack
+  redacteur:
+    image: mcplain-api:stack
+  facteur:
+    image: mcplain-api:stack
+  guichet:
+    image: mcplain-guichet:stack
+  web:
+    image: mcplain-web:stack
+  umami:
+    ports: !reset []
+  atelier:
+    image: mcplain-atelier:stack

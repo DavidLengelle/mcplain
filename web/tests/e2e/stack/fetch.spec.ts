@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const FETCH = "uvx mcp-server-fetch==2026.11.11";
 
