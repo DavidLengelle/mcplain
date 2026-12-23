@@ -26,7 +26,8 @@ English.
   publishes ports, 80 and 443, and talks to the website only), three nginx relays of way out (`egress/`), internal networks,
   and forced settings (`MCPLAIN_TRUSTED_PROXY_HOPS=2`, no bench role, no CREATEDB). `env/` holds the models of `.env` of the
   rehearsal (essai.mcplain.dev) and of the production (mcplain.dev), without any secret; `server/` and `pc/` the scripts that
-  David runs. `api/tests/test_deploy.py` checks the merged configuration of both targets.
+  David runs (`server/ci_check.py` decides on the CI of a commit for `deploy.sh`, tests: `api/tests/test_deploy_ci.py`).
+  `api/tests/test_deploy.py` checks the merged configuration of both targets.
 
 Planned work and decisions for future sessions are in docs/roadmap.fr.md: read the relevant part before starting a session.
 

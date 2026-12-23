@@ -2,12 +2,13 @@
 
 Ce guide explique comment installer MCPlain sur un serveur Linux neuf, exposé sur Internet. C'est toi qui tapes toutes les
 commandes sur le serveur. Claude écrit les fichiers, mais il ne se connecte jamais à un serveur (CLAUDE.md, règle 15).
-Séance 12, faite le 4 décembre 2026.
+Séance 12, faite le 4 décembre 2026, terrain de répétition changé le 23 décembre 2026.
 
 Le même jeu de fichiers sert deux fois :
 
-1. une **répétition** sur une instance OVH Public Cloud jetable (`essai.mcplain.dev`), supprimée après chaque séance ;
-2. la **production** sur un VPS OVH (`mcplain.dev`).
+1. une **répétition** (`essai.mcplain.dev`) sur le VPS OVH de la production, tout juste acheté ;
+2. la **production** (`mcplain.dev`) sur **ce même VPS**, après avoir réinstallé son système depuis l'espace client : tout est
+   refait de zéro.
 
 Pour chaque étape, ce guide donne : ce que tu fais, la commande exacte, ce que tu dois voir, et ce qui ne s'annule pas
 facilement (marqué ⚠).
@@ -41,6 +42,7 @@ atelier : aucun réseau
 | `deploy/egress/fetch.conf`, `ai.conf`, `mail.conf` | les trois relais de sortie (nginx, module stream) |
 | `deploy/env/rehearsal.env.example`, `production.env.example` | les modèles de `.env`, sans aucun secret |
 | `deploy/server/deploy.sh` | le déploiement : contrôles, CI verte, sauvegarde, checkout, build, démarrage, santé |
+| `deploy/server/ci_check.py` | la décision sur la CI d'un commit, appelée par `deploy.sh` (section 9) |
 | `deploy/server/backup.sh` | la sauvegarde chiffrée des deux bases |
 | `deploy/server/restore.sh` | la restauration sur le serveur |
 | `deploy/server/check-server.sh` | le contrôle en lecture seule du serveur et de la pile |
@@ -190,7 +192,11 @@ Ajoute à la fin de `~/.ssh/config` le contenu de `deploy/pc/ssh-config.example`
 touch ~/.ssh/known_hosts_mcplain && chmod 600 ~/.ssh/config ~/.ssh/known_hosts_mcplain
 ```
 
-Tu remplaceras les adresses `203.0.113.10` et `203.0.113.20` par les vraies adresses IPv4 données par OVH.
+Tu remplaceras l'adresse `203.0.113.10`, aux deux endroits, par la vraie adresse IPv4 donnée par OVH. La répétition et la
+production utilisent le même serveur, donc la même adresse.
+
+`HostKeyAlias` range la clé d'hôte sous le **nom** (`mcplain-essai` ou `mcplain-prod`) et pas sous l'adresse. Sans lui, SSH
+refuserait la connexion après la réinstallation : même adresse, mais une clé d'hôte neuve.
 
 ### Étape 4. Interdire ssh, scp, rsync et sftp à Claude Code
 
@@ -221,10 +227,19 @@ créé avec ces seules règles.
 
 ## 6. La répétition (essai.mcplain.dev)
 
-### Étape 1. Créer l'instance
+### Étape 1. Commander le VPS et régler le DNS
 
-Dans le panneau OVH, Public Cloud : une instance **d2-8**, image **Ubuntu 26.04** (sinon 24.04), avec la clé publique
+Dans l'espace client OVH : un **VPS-2** (4 vCPU, 8 Go, 75 Go), image **Ubuntu 26.04** (sinon 24.04), avec la clé publique
 `~/.ssh/mcplain_ed25519.pub`. Note son adresse **IPv4**.
+
+⚠ **Le lieu : un datacentre classique en France** (par exemple Gravelines ou Strasbourg), **jamais une « Local
+Zone »** (elle peut apparaître avec les lettres « LZ »). Pourquoi :
+
+- les ports SMTP y sont bloqués, sans moyen de les ouvrir : le facteur ne pourrait envoyer **aucun e-mail** ;
+- il n'y a **pas d'Anti-DDoS** ;
+- d'autres fonctions y manquent (adresses IP supplémentaires, répartiteur de charge).
+
+Source : [FAQ des VPS d'OVH](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/vps-faq).
 
 Puis le DNS de `mcplain.dev` chez OVH : un enregistrement **A** `essai` vers cette IPv4. **Aucun enregistrement AAAA**. Sans
 IPv6 dans Docker, un visiteur IPv6 arriverait avec l'adresse de la passerelle, et tous les visiteurs IPv6 partageraient
@@ -232,25 +247,27 @@ un seul quota.
 
 **Tu dois voir**, sur ton PC, après quelques minutes : `getent hosts essai.mcplain.dev` donne l'IPv4.
 
-Dans `~/.ssh/config`, mets cette IPv4 sur la ligne `HostName` de `mcplain-essai`.
+Dans `~/.ssh/config`, mets cette IPv4 sur les deux lignes `HostName`.
 
-### Étape 2. Première connexion et mises à jour
+**À savoir** : `essai.mcplain.dev` sera **visible publiquement**. Chaque certificat est inscrit dans des registres publics
+(Certificate Transparency), que des robots lisent en continu. Des inconnus trouveront donc le site pendant la répétition :
+n'y mets aucune vraie donnée.
+
+### Étape 2. Première connexion et ton utilisateur d'administration
 
 ```
 ssh -o User=ubuntu mcplain-essai
 ```
 
-SSH montre l'empreinte de la clé du serveur. Si le panneau OVH donne le journal de démarrage de l'instance, compare-la avec
-les lignes `SSH HOST KEY FINGERPRINTS`. Puis, sur le serveur :
+Le nom de l'utilisateur est dans l'e-mail de livraison d'OVH (`ubuntu` pour une image Ubuntu). SSH montre l'empreinte de la clé
+du serveur : si OVH donne le journal de démarrage du VPS, compare-la avec les lignes `SSH HOST KEY FINGERPRINTS`. Puis, sur le
+serveur, attends la fin de la préparation automatique :
 
 ```
-sudo apt update && sudo apt full-upgrade -y
-[ -f /var/run/reboot-required ] && sudo reboot
+cloud-init status --wait
 ```
 
-Après un redémarrage, reconnecte-toi de la même façon.
-
-### Étape 3. Ton utilisateur d'administration
+**Tu dois voir** `status: done`. Crée ensuite ton utilisateur, **avant** la grosse mise à jour :
 
 ```
 sudo adduser david
@@ -259,7 +276,8 @@ sudo install -d -m 700 -o david -g david /home/david/.ssh
 sudo install -m 600 -o david -g david /home/ubuntu/.ssh/authorized_keys /home/david/.ssh/authorized_keys
 ```
 
-`adduser` demande un mot de passe : il sert à `sudo`. Range-le dans ton gestionnaire.
+`adduser` demande un mot de passe : il sert à `sudo`, et à la **console KVM** si SSH tombe en panne. Elle ne connaît pas ta clé
+SSH. Range-le dans ton gestionnaire. Choisis-le sans caractère difficile : la console peut avoir un clavier américain.
 
 **Garde cette session ouverte.** Dans un **second** terminal du PC :
 
@@ -270,6 +288,55 @@ sudo -v
 
 **Tu dois voir** une connexion sans mot de passe SSH (seulement la phrase de passe de la clé), puis `sudo` qui accepte ton mot
 de passe.
+
+### Étape 3. La première mise à jour, sans perdre SSH
+
+Un client d'OVH a perdu SSH sur un VPS neuf en Ubuntu 26.04 pendant `apt upgrade`, au paquet `console-setup`
+([forum OVH, septembre 2026](https://community.ovhcloud.com/t/vps-2-lz-2027-lenteurs-inacceptables-et-ubuntu-instable/54007)).
+C'est un seul témoignage, sans solution publiée. Ces précautions ne coûtent rien.
+
+1. Ouvre la console KVM du VPS dans l'espace client (onglet **KVM Console**) et connecte-toi en `david`, pour vérifier que ton
+   secours marche. Puis ferme-la.
+2. En SSH, en tant que `david`, travaille dans `tmux` : si la connexion coupe, la mise à jour continue.
+
+   ```
+   sudo apt-get update && sudo apt-get install -y tmux
+   tmux new -s maj
+   ```
+
+3. Lance la mise à jour. Elle ne pose aucune question et garde les fichiers de configuration déjà en place :
+
+   ```
+   sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y \
+       -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade
+   ```
+
+   Si la connexion coupe, reconnecte-toi et tape `tmux attach -t maj`.
+4. **Avant de redémarrer**, vérifie que rien n'est à moitié installé et que SSH est sain :
+
+   ```
+   sudo dpkg --audit
+   sudo sshd -t && echo "sshd OK"
+   ```
+
+   **Tu dois voir** `sshd OK`, et rien pour `dpkg --audit`.
+5. **Toujours avant de redémarrer**, sans fermer ta session, ouvre une **nouvelle** connexion depuis un autre terminal du PC :
+
+   ```
+   ssh mcplain-essai true && echo "seconde connexion OK"
+   ```
+
+   Si elle échoue, **ne redémarre pas** : ta session ouverte est ta meilleure chance. Regarde `systemctl status ssh.socket ssh`
+   et `sudo journalctl -u ssh -e`.
+6. Redémarre si Ubuntu le demande, puis reconnecte-toi :
+
+   ```
+   [ -f /var/run/reboot-required ] && sudo reboot
+   ```
+
+**Si SSH ne répond plus** : d'abord la console KVM, avec `david` et son mot de passe (mêmes commandes qu'au point 5, puis
+`sudo dpkg --configure -a`). Si le système ne démarre plus, le mode rescue de l'espace client. Sinon, réinstalle le VPS en
+**Ubuntu 24.04** (étape 17) : à ce stade, il n'y a rien à perdre.
 
 ### Étape 4. Le code
 
@@ -307,7 +374,7 @@ sudo usermod --lock --expiredate 1 ubuntu
 ```
 
 ⚠ Si `sshd -t` signale une erreur, ne redémarre pas SSH : corrige d'abord. Une erreur ici peut te fermer la porte du serveur.
-Sur la répétition, tu recréerais l'instance ; sur le VPS, il faudrait la console de secours d'OVH.
+Il resterait la console KVM de l'espace client, puis la réinstallation du VPS.
 
 ### Étape 6. Le pare-feu
 
@@ -461,20 +528,30 @@ deploy/server/deploy.sh <le sha complet>
 Le script :
 
 1. contrôle `.env` (droits 600, surcouche, domaine, pas de rôle bench, pas de clé IA en répétition), NTP, AppArmor ;
-2. vérifie que le commit est sur `main` et que sa CI est verte (`engine`, `api`, `web`, `auth`, `postgres-roles`,
-   `atelier-image`, et le banc s'il a tourné), par l'API publique de GitHub ;
+2. vérifie que le commit est sur `main` et que sa CI le permet, par l'API publique de GitHub (règles exactes : section 9). Un
+   banc planifié rouge demande de taper `bench-red` ;
 3. te montre le commit actuel et le nouveau, puis **demande `yes`** ;
 4. sauvegarde (rien au premier déploiement : pas encore de base) ;
 5. passe sur le commit, construit les images (5 à 10 minutes la première fois) ;
 6. démarre la pile (`migrate` passe d'abord) ;
 7. contrôle : `https://<domaine>/api/health`, la page d'accueil, `http://` qui mène à `https://` (308), `/umami/api/websites`
-   en 404, seul Caddy publie des ports, AppArmor sur l'API, aucun compte `bench`, `mcplain_app` sans CREATEDB.
+   en 404, seul Caddy publie des ports, AppArmor sur l'API, aucun compte `bench`, `mcplain_app` sans CREATEDB. Le premier
+   contrôle est réessayé pendant 3 minutes au plus, le temps que Caddy obtienne son certificat.
 
 **Tu dois voir** `deploy: done: <sha> runs on https://essai.mcplain.dev`.
 
-En répétition, le certificat vient de l'**autorité de test** de Let's Encrypt : ton navigateur affiche une alerte de sécurité.
-C'est normal. Pour la **dernière** répétition, mets `MCPLAIN_ACME_CA=https://acme-v02.api.letsencrypt.org/directory` dans
-`.env`, puis `docker compose up -d --force-recreate caddy`.
+Si le script s'arrête sur `does not answer after 3 minutes`, vérifie dans cet ordre : le DNS (`getent hosts essai.mcplain.dev`
+donne l'IPv4 du VPS), puis `docker compose logs caddy`.
+
+**Le certificat est un vrai, dès la répétition.** L'autorité de test de Let's Encrypt ne sert à rien ici : tout le domaine
+`.dev` est inscrit d'avance dans les navigateurs comme « HTTPS obligatoire » (HSTS préchargé). Face à un certificat de test, le
+navigateur bloque la page **sans bouton pour continuer**.
+
+⚠ Let's Encrypt donne au plus **5 certificats identiques par 7 jours** (même liste de noms), puis un nouveau toutes les 34 heures
+environ, [sans dérogation possible](https://letsencrypt.org/docs/rate-limits/). Caddy garde son certificat dans son volume : **ne
+supprime pas le volume de Caddy** (jamais `docker compose down -v` sur le serveur). Chaque réinstallation du VPS efface ce volume et
+consomme un certificat. `essai.mcplain.dev` et `mcplain.dev` ont chacun leur compteur : la répétition n'use pas celui de la
+production.
 
 ### Étape 14. Umami, puis ton compte admin
 
@@ -533,22 +610,35 @@ deploy/pc/restore-test.sh ~/mcplain-backups/mcplain-essai/daily/<la date>
 
 **Tu dois voir** `restore-test: all OK`.
 
-### Étape 17. Supprimer l'instance
+### Étape 17. Réinstaller l'OS
 
-Dans le panneau OVH, supprime l'instance. Sur ton PC, oublie sa clé d'hôte :
+⚠ La réinstallation **efface tout** le disque : la base, les comptes, les sauvegardes du serveur, `.env` et le certificat. Rien
+ne s'annule. Vérifie d'abord que l'étape 16 a fini par `restore-test: all OK`.
 
-```
-ssh-keygen -f ~/.ssh/known_hosts_mcplain -R <l IPv4>
-```
+1. **DNS** : supprime l'enregistrement **A** `essai` dans la zone de `mcplain.dev`. Un nom qui reste pointerait vers la
+   production.
+2. **Espace client OVH**, page du VPS : **Réinstaller**, image Ubuntu (la même que pour la répétition, si elle a bien marché), avec
+   la clé publique `~/.ssh/mcplain_ed25519.pub`.
+3. **L'adresse** : à la fin, vérifie dans l'espace client que l'**IPv4 n'a pas changé**. La documentation d'OVH ne le promet pas.
+   Si elle a changé, corrige les deux lignes `HostName` de `~/.ssh/config`.
+4. **La clé d'hôte** : le système neuf a une clé neuve. Sur ton PC, oublie l'ancienne :
 
-⚠ La suppression est définitive, avec ses sauvegardes : garde celles que tu as récupérées sur ton PC.
+   ```
+   ssh-keygen -f ~/.ssh/known_hosts_mcplain -R mcplain-essai
+   ```
+
+   **Tu dois voir** `known_hosts_mcplain updated.`. À la première connexion à `mcplain-prod`, SSH te demandera d'accepter la
+   nouvelle clé : c'est normal, une seule fois.
+
+Si tu refais une répétition plus tard, ou si tu réinstalles la production, oublie de la même façon le nom concerné.
 
 ## 7. La production (mcplain.dev)
 
-Mêmes étapes que la répétition (section 6), avec ces différences :
+Mêmes étapes que la répétition (section 6, à partir de l'étape 2), avec `mcplain-prod` à la place de `mcplain-essai` et ces
+différences :
 
-1. **Le serveur** : un VPS-2 (4 vCPU, 8 Go, 75 Go), Ubuntu 26.04 (sinon 24.04), avec ta clé publique. Dans `~/.ssh/config`,
-   l'IPv4 va sur `mcplain-prod`. L'anti-DDoS d'OVH est inclus : vérifie dans le panneau qu'il est actif.
+1. **Le serveur** : le même VPS, réinstallé à l'étape 17. Rien ne reste de la répétition : tu refais **toutes** les étapes, avec
+   des secrets neufs. L'Anti-DDoS d'OVH est inclus : vérifie dans l'espace client qu'il est actif.
 2. **Le DNS** : un enregistrement **A** `mcplain.dev` (la racine) vers l'IPv4. Aucun AAAA.
 3. **Scaleway Transactional Email** (c'est toi) : le domaine `mcplain.dev` vérifié chez Scaleway (enregistrements SPF, DKIM
    et DMARC dans le DNS d'OVH), puis une clé d'API avec les droits Transactional Email.
@@ -579,18 +669,41 @@ Ctrl+C. Pour la production : `ssh -N -L 3200:127.0.0.1:3200 mcplain-prod`. Jamai
 
 ## 9. La mise à jour
 
-1. Sur ton PC : le sha complet d'un commit de `main` dont la CI est verte.
+1. Sur ton PC : le sha complet d'un commit de `main` dont la CI est verte (le **dernier** commit d'un push : les autres n'ont pas
+   de tests à eux).
 2. Sur le serveur : `deploy/server/deploy.sh <sha>`. Il sauvegarde d'abord dans `predeploy/` (les 5 dernières), hors de la
    rotation de nuit.
 3. `sudo deploy/server/check-server.sh`.
 
 Le journal des déploiements est `~/mcplain-deploys.log` (date, sha, domaine).
 
+### Ce que deploy.sh exige de la CI
+
+`deploy/server/ci_check.py` lit l'API publique de GitHub, sans jeton, et décide :
+
+| Ce qu'il lit | Décision |
+| --- | --- |
+| les tests du push : `engine`, `api`, `web`, `auth`, `postgres-roles`, `atelier-image` présents et verts, aucune autre tâche rouge | sinon, refus |
+| le banc du **push** du commit : vert | rouge, annulé ou pas fini : refus |
+| pas de banc de push (le commit ne touche que la doc) | il remonte jusqu'au commit le plus proche qui en a un. Ce banc doit être vert, sinon refus. Aucun trouvé : refus. Le script affiche quel commit a servi de preuve |
+| le dernier banc **planifié** ou **lancé à la main** depuis ce commit de preuve est rouge | gros avertissement avec la date et le lien, puis il faut taper `bench-red` |
+| Dependabot | jamais lu |
+| GitHub injoignable, réponse illisible, ou total annoncé différent de ce qui a été lu | refus |
+
+Pourquoi un traitement à part pour le banc planifié : il analyse chaque lundi les **dernières versions** de paquets extérieurs. Il
+peut donc devenir rouge sans que notre code ait changé, et bloquer un retour arrière urgent. Lis toujours le résumé du run avant de
+taper `bench-red`. Un banc de push annulé par un autre se relance sur GitHub : onglet Actions, le run, **Re-run jobs**.
+
+Sans jeton, GitHub accepte 60 lectures par heure depuis une adresse. Un déploiement en prend trois ou quatre.
+
 **Docker lui-même** : une fois par mois, `sudo apt update && sudo apt install --only-upgrade docker-ce docker-ce-cli
 containerd.io docker-buildx-plugin docker-compose-plugin`, puis `sudo deploy/server/check-server.sh`. Les conteneurs
 redémarrent avec Docker.
 
 ### Revenir en arrière
+
+`deploy.sh` est celui du commit **installé**. Après un retour à un commit d'avant le 23 décembre 2026, c'est l'ancien script qui
+revient : il refuse dès qu'un seul contrôle est rouge, même un banc planifié.
 
 - **Sans migration** entre les deux commits : `deploy/server/deploy.sh <le sha précédent>` (il est dans `~/mcplain-deploys.log`).
 - **Avec une migration** (`deploy.sh` l'annonce par `WARNING: this commit changes the migrations`) : l'ancien code ne sait pas
@@ -735,7 +848,10 @@ Il n'entre jamais dans le dépôt ni dans un message à Claude. Un jeton par ser
   - STARTTLS vers Scaleway en production ;
   - `restart` sur chaque service permanent, et les images épinglées ;
   - les modèles sans secret, le Caddyfile, les scripts (`set -euo pipefail`, `bash -n`) ;
-  - l'ordre de `deploy.sh` (CI, confirmation, sauvegarde, puis checkout), et `init-secrets.sh --production`.
+  - l'ordre de `deploy.sh` (CI, confirmation, sauvegarde, puis checkout), et `init-secrets.sh --production` ;
+  - la vraie autorité de certificats dans les deux modèles, et une clé d'hôte par nom dans le modèle SSH.
+- `cd api && uv run pytest tests/test_deploy_ci.py` vérifie la décision de `ci_check.py` avec de fausses réponses de GitHub, sans
+  réseau : par exemple, un commit de doc posé sur un commit de code au banc rouge est refusé.
 - `cd api && uv run pytest -m docker tests/test_deploy.py` : `caddy validate` et `nginx -t` dans les images épinglées.
 - `cd api && uv run pytest tests/test_facteur_tls.py` : un faux serveur SMTP avec de vrais certificats (créés par openssl
   pendant le test) prouve que :

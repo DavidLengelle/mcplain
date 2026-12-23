@@ -416,10 +416,22 @@ serveurs (CLAUDE.md, règle 15). Guide : `docs/deploy.fr.md`.
 - [x] Sauvegarde : `pg_dump --create` (sinon les droits de connexion de la migration `0012` seraient perdus), age, 7 nuits,
       4 dimanches, 5 avant-déploiements.
 
+### Second complément : le feu au vert (23 décembre 2026, moteur 0.8.1, règles version 4)
+
+- [x] Faux rouge R12 sur le serveur `git` (2026.12.18), jugé par David : « the repository is trusted the way git trusts it » parle de
+      la confiance de git, pas d'un analyseur. Exception étroite, deux limites écrites dans la règle.
+- [x] `deploy.sh` : la décision sur la CI est dans `deploy/server/ci_check.py`, testée hors réseau. Un banc planifié rouge demande de
+      taper `bench-red` ; un commit sans banc de push s'appuie sur le commit le plus proche qui en a un.
+- [x] Banc : le résumé et les logs publics de la CI ne trahissent plus directement le nom d'un rouge non vérifié.
+- [x] Le terrain de répétition est le VPS OVH de la production, réinstallé ensuite (le partenariat de l'école est abandonné). Vrai
+      certificat dès la répétition, première mise à jour plus sûre, jamais de « Local Zone ».
+
 ## PROCHAINE ÉTAPE
 
-La répétition sur essai.mcplain.dev (`docs/deploy.fr.md`, section 6), puis la production, puis la séance « faire reculer le
-gris ».
+1. **Avant d'acheter le serveur** : une séance de mises à jour de sécurité (Next.js, Umami, Node, nginx, PostgreSQL, Better Auth).
+   Dependabot ne suit pas les images de `deploy/` (Caddy, nginx) : à régler dans cette séance.
+2. La répétition sur essai.mcplain.dev (`docs/deploy.fr.md`, section 6), puis la production, puis la séance « faire reculer le
+   gris ».
 
 À surveiller pendant la répétition :
 
