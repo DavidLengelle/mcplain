@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          version: "0.13.6"
+          version: "0.13.10"
       - run: uv run --locked pytest
       - run: ../scripts/fetch-dvmcp.sh
       - run: uv run --locked pytest tests/test_dvmcp.py tests/test_rules.py -k "dvmcp or challenge"
@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          version: "0.13.6"
+          version: "0.13.10"
       - run: uv run --locked pytest
 
   postgres-roles:
@@ -71,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          version: "0.13.6"
+          version: "0.13.10"
       - run: uv run --locked pytest -m postgres
         working-directory: api
       - run: uv run --locked mcplain-migrate
@@ -120,7 +120,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          version: "0.13.6"
+          version: "0.13.10"
       - run: uv run --locked pytest
 
   atelier-image:
