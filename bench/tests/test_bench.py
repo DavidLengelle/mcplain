@@ -330,7 +330,7 @@ def test_the_summary_never_names_a_red_server() -> None:
     markdown = bench.render_markdown(run)
     assert "secret-name" not in markdown
     assert "other-secret" not in markdown
-    assert f"| red #1 ({bench.fingerprint('secret-name')}) | green | red |" in markdown
+    assert f"| red #1 ({bench.fingerprint('secret-name')}) | masked | red |" in markdown
     assert "2 red verdict(s), names masked" in markdown
     assert "The bench fails" in markdown
     assert "secret-name" not in bench.progress_line(records[0])
@@ -340,6 +340,19 @@ def test_the_summary_never_names_a_red_server() -> None:
     first = bench.fingerprint("secret-name")
     second = bench.fingerprint("other-secret")
     assert f"Not in the baseline: b, red #1 ({first}), red #2 ({second})" in unlisted
+
+
+def test_the_summary_never_shows_what_the_public_baseline_says_of_a_red_server() -> None:
+    baseline = {"servers": {"secret-name": {"color": "green", "version": "8.8.8"}, "b": {"color": "gray", "version": "0.9.0"}}}
+    secret = record("secret-name", "red", version="9.9.9", witness=True, expected="orange")
+    markdown = bench.render_markdown(bench.build_run([secret, record("b", "orange")], baseline, "0.8.1", "2026-12-23"))
+    label = f"red #1 ({bench.fingerprint('secret-name')})"
+    assert "8.8.8" not in markdown
+    assert "9.9.9" not in markdown
+    assert f"| {label} | masked | masked |" in markdown
+    assert markdown.count(f"| {label} | masked | red |") == 2
+    assert "| b | gray | orange |" in markdown
+    assert "| b | 0.9.0 | 1.0.0 |" in markdown
 
 
 def test_a_red_on_a_real_package_fails_the_check_even_when_it_is_new() -> None:
@@ -403,6 +416,15 @@ def test_two_runs_are_compared_side_by_side() -> None:
     assert "| gray | 1 | 0 |" in table
     assert "| a | gray: no_tools_found | green |" in table
     assert "| b |" not in table
+
+
+def test_two_runs_side_by_side_never_show_the_other_color_of_a_red_server() -> None:
+    before = bench.build_run([record("secret-name", "green"), record("b", "gray", gray_case="timeout")], None, "0.8.0", "d")
+    after = bench.build_run([record("secret-name", "red"), record("b", "orange")], None, "0.8.1", "d")
+    table = bench.render_comparison(before, after)
+    assert "secret-name" not in table
+    assert f"| red #1 ({bench.fingerprint('secret-name')}) | masked | red |" in table
+    assert "| b | gray: timeout | orange |" in table
 
 
 @respx.mock
@@ -506,7 +528,7 @@ def test_red_servers_come_last_so_their_place_tells_nothing() -> None:
     masked = bench.mask_run(run)
     assert [item["id"] for item in masked["records"]][:2] == ["b", "c"]
     assert [item["id"] for item in masked["comparison"]["color_changes"]][-1].startswith("red #1")
-    rows = [line for line in bench.render_markdown(run).splitlines() if line.startswith("| ") and "| green |" in line]
+    rows = [line for line in bench.render_markdown(run).splitlines() if line.startswith("| ") and line.count("|") == 4]
     assert rows[-1].startswith("| red #1")
     assert bench.shown_names(["a-secret", "b"], bench.red_labels(records)).startswith("b, red #1")
 

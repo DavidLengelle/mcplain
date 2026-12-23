@@ -226,8 +226,22 @@ que David n'a pas tranché. C'est pour cela que :
 - les résumés et la sortie du banc remplacent le nom d'un serveur rouge par « red #n (empreinte) » ;
 - les résultats complets (`bench/results/*.json`) restent hors de git ;
 - en CI, l'option `--mask-red` masque aussi le nom, l'entrée et la version dans l'artefact ;
+- le résumé remplace par `masked` ce que la référence publique dit du serveur rouge : son ancienne couleur et ses versions
+  (corrigé le 23 décembre 2026) ;
+- dès que le banc a commencé, `bench.yml` n'affiche plus les logs du chef d'atelier (il écrit chaque paquet à côté de sa
+  couleur) ni ceux de l'API (une erreur SQL peut citer la commande demandée). Le guichet, le site, le facteur et Mailpit ne
+  voient jamais un nom de paquet : leurs logs restent affichés. Si la pile ne se construit pas ou ne démarre pas, rien n'a
+  encore été analysé : tous les logs sont affichés, pour le diagnostic ;
 - `bench.py baseline` laisse les rouges hors de la référence ;
 - sans référence, le résumé ne liste pas les serveurs (une comparaison de deux listes trahirait les noms cachés).
+
+### La limite : l'élimination
+
+Le masque ne résiste pas à quelqu'un qui cherche. La liste `servers.toml` est publique, et la CI nomme tous les serveurs qui ne
+sont pas rouges : le nom qui manque est donc celui du rouge. L'artefact JSON garde aussi le langage, le groupe, les règles et la
+durée du serveur masqué ; les cacher n'apporterait presque rien, puisque l'élimination donne déjà le nom. Limite acceptée par
+David le 23 décembre 2026. Le masque évite seulement d'**écrire** qu'un paquet est rouge avant qu'il soit jugé. Suite
+prévue après la mise en ligne : la CI n'affichera plus aucun nom tant qu'un rouge n'est pas vérifié (`docs/roadmap.fr.md`).
 
 ### Le dossier privé
 

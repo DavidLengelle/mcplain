@@ -507,6 +507,9 @@ deviner. Étapes, dans cet ordre :
 
 ## PLUS TARD
 
+- Après la mise en ligne, banc (décidé le 23 décembre 2026) : rouge non vérifié : la CI n'affiche plus aucun nom, seulement les
+  compteurs. Pourquoi : tous les autres serveurs sont nommés, donc le nom qui manque est celui du rouge (`docs/bench.fr.md`,
+  section 7).
 - Suivre ce qui est sûr au lieu de laisser une lacune `unresolved_call` : un alias (`reader = read_note`), `f.call(...)`,
   `functools.partial(f, ...)`, `f.bind(...)`. En séance 11, la règle ne fait qu'ajouter des lacunes (une couleur ne pouvait
   aller que vers plus de prudence).

@@ -70,6 +70,7 @@ NETWORK_FAILURE = "network_failure"
 INPUT_FAILURE = "input_failure"
 BENCH_TIMEOUT = "bench_timeout"
 FINGERPRINT_LENGTH = 8
+MASKED_CELL = "masked"
 KEY_ENV = "MCPLAIN_BENCH_KEY"
 KEY_FILE = BENCH_DIR / "private" / "fingerprint.key"
 VERSION_PATTERN = re.compile(r'^__version__ = "([^"]+)"$', re.MULTILINE)
@@ -580,6 +581,14 @@ def render_markdown(run: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def shown_cell(item: dict[str, Any], key: str, labels: dict[str, str]) -> str:
+    """Return one cell of a row of the comparison, masked when the server is: the baseline is public and would give its name"""
+
+    if item["id"] in labels:
+        return MASKED_CELL
+    return str(item[key])
+
+
 def comparison_lines(comparison: dict[str, Any], hidden: dict[str, str]) -> list[str]:
     """Write the comparison with the baseline and the witnesses"""
 
@@ -588,7 +597,7 @@ def comparison_lines(comparison: dict[str, Any], hidden: dict[str, str]) -> list
     elif comparison["color_changes"]:
         lines = ["### Color changes", "", "| Server | Baseline | Now |", "| --- | --- | --- |"]
         lines.extend(
-            f"| {shown_name(item['id'], hidden)} | {item['before']} | {item['after']} |"
+            f"| {shown_name(item['id'], hidden)} | {shown_cell(item, 'before', hidden)} | {item['after']} |"
             for item in masked_last(comparison["color_changes"], hidden, item_id)
         )
         lines.append("")
@@ -597,14 +606,14 @@ def comparison_lines(comparison: dict[str, Any], hidden: dict[str, str]) -> list
     if comparison["witness_failures"]:
         lines.extend(["### Witnesses with a wrong color", "", "| Witness | Expected | Now |", "| --- | --- | --- |"])
         lines.extend(
-            f"| {shown_name(item['id'], hidden)} | {item['expected']} | {item['after']} |"
+            f"| {shown_name(item['id'], hidden)} | {shown_cell(item, 'expected', hidden)} | {item['after']} |"
             for item in masked_last(comparison["witness_failures"], hidden, item_id)
         )
         lines.append("")
     if comparison["version_changes"]:
         lines.extend(["### New versions", "", "| Server | Baseline | Now |", "| --- | --- | --- |"])
         lines.extend(
-            f"| {shown_name(item['id'], hidden)} | {item['before']} | {item['after']} |"
+            f"| {shown_name(item['id'], hidden)} | {shown_cell(item, 'before', hidden)} | {shown_cell(item, 'after', hidden)} |"
             for item in masked_last(comparison["version_changes"], hidden, item_id)
         )
         lines.append("")
@@ -850,8 +859,19 @@ def render_comparison(before: dict[str, Any], after: dict[str, Any]) -> str:
         old_state = describe(old)
         new_state = describe(record)
         if old_state != new_state:
+            if record["id"] in hidden:
+                old_state = red_or_masked(old_state)
+                new_state = red_or_masked(new_state)
             lines.append(f"| {shown_name(record['id'], hidden)} | {old_state} | {new_state} |")
     return "\n".join(lines) + "\n"
+
+
+def red_or_masked(state: str) -> str:
+    """Return red, or a mask in place of the other color of a red server, which the public baseline would give away"""
+
+    if state == "red":
+        return state
+    return MASKED_CELL
 
 
 def describe(record: dict[str, Any]) -> str:

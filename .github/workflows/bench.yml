@@ -83,6 +83,7 @@ jobs:
       - name: Create the bench account of this stack
         run: scripts/make-bench-account.sh
       - name: Run the bench on the latest versions
+        id: bench
         working-directory: bench
         env:
           MCPLAIN_BENCH_KEY: ${{ secrets.MCPLAIN_BENCH_KEY }}
@@ -100,9 +101,14 @@ jobs:
           path: bench/results/bench.json
           if-no-files-found: warn
           retention-days: 30
-      - name: Show the logs of the stack
-        if: failure()
+      - name: Show the logs of the stack that did not build or start (nothing analyzed yet)
+        if: failure() && steps.bench.outcome == 'skipped'
         run: docker compose --profile dev logs --no-color --tail 200 api dispatcher guichet web facteur mailpit
+      - name: Show the logs that never hold a package name (the dispatcher and the errors of the API may name a red one)
+        if: failure() && steps.bench.outcome != 'skipped'
+        run: |
+          docker compose --profile dev ps --all
+          docker compose --profile dev logs --no-color --tail 200 guichet web facteur mailpit
       - name: Stop the stack
         if: always()
         run: docker compose down --volumes
