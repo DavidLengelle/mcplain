@@ -3,12 +3,12 @@ ARG TARGETARCH
 FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS base
 
 FROM base AS pnpm-amd64
-ADD --checksum=sha256:786ad4802b199a255e21c135538c39745ee9d0e4e77da641c7726c60b03f5bc1 \
-    https://github.com/pnpm/pnpm/releases/download/v11.28.1/pnpm-linux-x64.tar.gz /tmp/pnpm.tar.gz
+ADD --checksum=sha256:b1a0f00fa001fc88c9d76abca12f1eb2641d66ba599cd64cf68e7e66c8dd0a69 \
+    https://github.com/pnpm/pnpm/releases/download/v11.28.13/pnpm-linux-x64.tar.gz /tmp/pnpm.tar.gz
 
 FROM base AS pnpm-arm64
-ADD --checksum=sha256:6132260275fc4c21de97a737caa02b8907d4f8ff639f111b27f129a50af83707 \
-    https://github.com/pnpm/pnpm/releases/download/v11.28.1/pnpm-linux-arm64.tar.gz /tmp/pnpm.tar.gz
+ADD --checksum=sha256:a566f3d9f277f6cc67b1d0c47e55ff6a2c59904971fccf9f181c3134ac5b7075 \
+    https://github.com/pnpm/pnpm/releases/download/v11.28.13/pnpm-linux-arm64.tar.gz /tmp/pnpm.tar.gz
 
 FROM pnpm-${TARGETARCH} AS build
 RUN mkdir /opt/pnpm \

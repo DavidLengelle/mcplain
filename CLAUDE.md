@@ -213,7 +213,7 @@ conflicts between them); major updates stay one per pull request. Python stays o
 
 For `web/` (and `auth/`, with the same rules, its own `pnpm-workspace.yaml` and lockfile):
 
-- pnpm 11 only (`packageManager: pnpm@11.28.1`). Never npm, never `pnpm self-update`, never pnpm 12.
+- pnpm 11 only (`packageManager: pnpm@11.28.13`). Never npm, never `pnpm self-update`, never pnpm 12.
   Every `pnpm create` or `pnpm dlx` names an explicit version.
 - `web/pnpm-workspace.yaml` keeps `minimumReleaseAge: 10080` (7 days) and the other pnpm 11 defaults.
   An exception goes in `minimumReleaseAgeExclude` with an EXACT version only (`next@16.3.8`, never a bare
