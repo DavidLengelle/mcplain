@@ -1,6 +1,7 @@
 # Lines to add to ~/.ssh/config on the PC of David (WSL), without removing what is already there.
 # A key kept for the MCPlain servers only: never loaded in an SSH agent (IdentityAgent none), so a program that runs on the
-# PC cannot borrow it without its passphrase. Replace the two addresses by the IPv4 addresses shown by OVH.
+# PC cannot borrow it without its passphrase. Replace both addresses by the IPv4 address shown by OVH: the rehearsal and the
+# production use the same server, one after the other. HostKeyAlias keeps one host key per name, not per address.
 # Guide: docs/deploy.fr.md. Claude never uses these hosts.
 
 Host mcplain-essai mcplain-prod
@@ -16,6 +17,8 @@ Host mcplain-essai mcplain-prod
 
 Host mcplain-essai
     HostName 203.0.113.10
+    HostKeyAlias mcplain-essai
 
 Host mcplain-prod
-    HostName 203.0.113.20
+    HostName 203.0.113.10
+    HostKeyAlias mcplain-prod

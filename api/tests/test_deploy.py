@@ -416,6 +416,16 @@ def test_deploy_always_checks_the_certificate_and_waits_for_it_once() -> None:
     assert "Check that the DNS of $DOMAIN" in text and "docker compose logs caddy" in text
 
 
+def test_one_address_never_mixes_the_host_keys_of_the_rehearsal_and_of_the_production() -> None:
+    """Both names use the same server in turn: each keeps its own entry in known_hosts_mcplain"""
+
+    text = (DEPLOY / "pc" / "ssh-config.example").read_text(encoding="utf-8")
+    for host in ("mcplain-essai", "mcplain-prod"):
+        block = text.split(f"\nHost {host}\n", 1)[1].split("\nHost ", 1)[0]
+        assert f"HostKeyAlias {host}" in block, host
+        assert "HostName " in block, host
+
+
 def test_init_secrets_for_a_server_adds_no_bench_account(tmp_path: Path) -> None:
     """--production fills the secrets, adds neither the bench account nor the dev profile, and refuses the bench role"""
 
