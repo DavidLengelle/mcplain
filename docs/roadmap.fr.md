@@ -426,12 +426,48 @@ serveurs (CLAUDE.md, règle 15). Guide : `docs/deploy.fr.md`.
 - [x] Le terrain de répétition est le VPS OVH de la production, réinstallé ensuite (le partenariat de l'école est abandonné). Vrai
       certificat dès la répétition, première mise à jour plus sûre, jamais de « Local Zone ».
 
+## SÉANCE 12 BIS : LA RÉVISION (23 décembre 2026, moteur 0.8.1, règles version 4, rédacteur inchangé)
+
+Seulement des pièces qui ont une faille connue, dans leur version corrigée la plus basse, parue depuis plus de 7 jours. Un commit
+par pièce.
+
+| Pièce | Avant | Après |
+| --- | --- | --- |
+| certifi (API et moteur) | 2026.7.22 | 2026.10.19 |
+| fastapi, sqlalchemy, pydantic, urllib3, opentelemetry-api | 0.162.0, 2.1.6, 2.14.1, 2.8.0, 1.45.1 | 0.163.2, 2.1.10, 2.14.2, 2.8.1, 1.45.2 |
+| Better Auth (site et guichet) | 1.7.15 | 1.7.16 |
+| Next.js et eslint-config-next | 16.4.6 | 16.5.2 |
+| next-intl | 4.14.9 | 4.17.3 |
+| outils de développement (vite, zod, source-map-js, parse5, semver, cross-spawn) | | verrous du site et du guichet |
+| Node.js (images et CI) | 24.22.0 et 24.21.0 | 24.24.0 |
+| Python (images) | 3.12.15 | 3.12.16 |
+| uv (images et CI) | 0.13.6 | 0.13.10 |
+| nginx (relais de sortie) | 1.30.8 | 1.30.9 |
+| PostgreSQL (pile et CI) | 18.6 | 18.7 |
+| Umami | 3.4.1 | 3.5.1 |
+| Mailpit (développement seulement) | 1.33.0 | 1.35.1 |
+| pnpm (images et `packageManager`) | 11.28.1 | 11.28.13 |
+| Caddy | 2.11.9 | inchangé : aucune faille connue |
+
+- [x] better-call (dans Better Auth) mélangeait deux demandes simultanées. Le guichet n'était pas touché : Better Auth copie son
+      contexte à chaque demande. `auth/tests/concurrent-sessions.test.ts` le garde : sans ces copies, il échoue.
+- [x] Umami 3.5 : le suivi des erreurs du navigateur reste éteint, et rien ne part même s'il est forcé (tests du garde-fou, du relais
+      et du navigateur). Retour et avance : 4 envois avant, 4 après, mêmes champs.
+- [x] Dependabot suit aussi les images de `deploy/` et ignore les versions majeures de PostgreSQL et de TypeScript.
+- Laissé exprès : minimatch 10.2.6 (outil de lint, corrigé seulement en version majeure 11).
+- Laissé exprès : l'image d'Umami 3.5.1 embarque Next.js 16.4.6, qui a des failles connues. Le tableau n'est jamais public. Prendre
+  la prochaine version d'Umami quand elle aura 7 jours.
+- Réglage des tests à corriger un jour : `playwright.config.ts` ne donne pas d'adresse de guichet au site de test, qui relaie alors
+  `/api/auth/get-session` vers lui-même (`Failed to proxy` dans le journal). Sans effet sur le vrai site.
+
 ## PROCHAINE ÉTAPE
 
-1. **Avant d'acheter le serveur** : une séance de mises à jour de sécurité (Next.js, Umami, Node, nginx, PostgreSQL, Better Auth).
-   Dependabot ne suit pas les images de `deploy/` (Caddy, nginx) : à régler dans cette séance.
-2. La répétition sur essai.mcplain.dev (`docs/deploy.fr.md`, section 6), puis la production, puis la séance « faire reculer le
-   gris ».
+1. La répétition sur essai.mcplain.dev (`docs/deploy.fr.md`, section 6).
+2. **À partir du 30 décembre 2026, et AVANT d'ouvrir mcplain.dev : une petite passe de sécurité.** Ces correctifs avaient moins de
+   7 jours le 23 décembre : starlette 1.11.2, images Node et Python du 19 décembre, next-intl 4.17.5. Refaire aussi un contrôle OSV de
+   tous les verrous, et lire les avis publiés dans les dépôts (OSV est en retard sur eux). Installer cette passe sur le serveur avec
+   `deploy.sh` : c'est le premier vrai exercice de mise à jour.
+3. La production, puis la séance « faire reculer le gris ».
 
 À surveiller pendant la répétition :
 

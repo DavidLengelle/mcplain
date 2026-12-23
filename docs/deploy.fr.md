@@ -564,8 +564,8 @@ Le script lit le domaine dans `.env`. Il vérifie que le tableau d'Umami n'écou
 renvoie 404 sur les chemins cachés (en demandant au conteneur du site lui-même, car le site ne publie plus de port). Il
 demande le nouveau mot de passe d'Umami sans l'afficher.
 
-Ouvre ensuite les deux tunnels depuis ton PC (section 8). Dans le tableau d'Umami, active la double authentification et range
-ses codes de secours.
+Ouvre ensuite les deux tunnels depuis ton PC (section 8). Dans le tableau d'Umami, active la double authentification
+(Settings, puis Security) et range ses codes de secours.
 
 Sur le site, crée ton compte. En répétition, l'e-mail de vérification arrive dans Mailpit (tunnel, `http://127.0.0.1:8025`).
 Puis, sur le serveur :
@@ -653,8 +653,9 @@ différences :
    Le facteur exige STARTTLS sur le port 587. Il refuse de démarrer avec un compte SMTP sans STARTTLS. `deploy.sh` refuse aussi
    un autre hôte, un autre port ou un compte vide.
 5. **Mailpit** n'existe pas en production (profil `smtp` au lieu de `dev`). Le tunnel ne sert qu'à Umami.
-6. **Avant d'ouvrir le site** : relire `/privacy` sur le vrai domaine, double authentification de l'admin et d'Umami avec
-   leurs codes de secours rangés, et vérifier qu'aucun compte `bench` n'existe (`deploy.sh` le contrôle).
+6. **Avant d'ouvrir le site** : la petite passe de sécurité prévue à partir du 30 décembre 2026 (`docs/roadmap.fr.md`, « Prochaine
+   étape »), installée avec `deploy.sh` (section 9). Puis relire `/privacy` sur le vrai domaine, double authentification de
+   l'admin et d'Umami avec leurs codes de secours rangés, et vérifier qu'aucun compte `bench` n'existe (`deploy.sh` le contrôle).
 
 ## 8. Les tunnels SSH (Umami, Mailpit)
 
