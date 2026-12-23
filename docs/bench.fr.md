@@ -253,22 +253,22 @@ de ce dossier n'est décrit nulle part ailleurs.
 
 ## 8. Avant et après les séances 7
 
-Neuf mesures comptent. La première, faite avant toute correction (moteur 0.2.1). La mesure propre du
+Onze mesures comptent. La première, faite avant toute correction (moteur 0.2.1). La mesure propre du
 3 novembre 2026 (moteur 0.4.0, règles version 2). La mesure propre du 3 novembre au soir (moteur 0.5.0, règles
 version 3, séance 7 quater), faite après les corrections décidées ce jour-là. La mesure du 4 novembre (moteur
-0.5.1, séance 7 quinquies), qui a servi de référence publique jusqu'au 9 novembre. La mesure du 9 novembre (moteur 0.5.2, corpus partie 2). Celle du 9 novembre après les décisions de David (moteur 0.6.0, règles version 4). Celle du 12 novembre (moteur 0.6.1, règles version 4, enquête sur fetch 2026.11.11). Celle du 25 novembre (moteur 0.7.0, règles version 4, séance 11). Celle du 25 novembre au soir (moteur 0.8.0, règles version 4, séance 11b). Et celle du 23 décembre 2026 (moteur 0.8.1, règles version 4), qui est la nouvelle référence publique. Les mesures propres ont été faites sur une machine vérifiée avant de
+0.5.1, séance 7 quinquies), qui a servi de référence publique jusqu'au 9 novembre. La mesure du 9 novembre (moteur 0.5.2, corpus partie 2). Celle du 9 novembre après les décisions de David (moteur 0.6.0, règles version 4). Celle du 12 novembre (moteur 0.6.1, règles version 4, enquête sur fetch 2026.11.11). Celle du 25 novembre (moteur 0.7.0, règles version 4, séance 11). Celle du 25 novembre au soir (moteur 0.8.0, règles version 4, séance 11b). Celle du 23 décembre 2026 (moteur 0.8.1, règles version 4). Et celle du 23 décembre au soir (moteur 0.9.0, règles version 4, séance 12 ter), qui est la nouvelle référence publique. Les mesures propres ont été faites sur une machine vérifiée avant de
 commencer (charge basse, aucun conteneur d'un autre projet), avec des images reconstruites et des analyses
 fraîches (aucune servie par le cache).
 
-| | Moteur 0.2.1 (29 octobre) | Moteur 0.4.0 (3 novembre) | Moteur 0.5.0 (3 novembre au soir) | Moteur 0.5.1 (4 novembre) | Moteur 0.5.2 (9 novembre) | Moteur 0.6.0 (9 novembre) | Moteur 0.6.1 (12 novembre) | Moteur 0.7.0 (25 novembre) | Moteur 0.8.0 (25 novembre au soir) | Moteur 0.8.1 (23 décembre) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Vert | 3 | 5 | 5 | 5 | 5 | 5 | 6 | 4 | 2 | 2 |
-| Orange | 30 | 30 | 36 | 35 | 34 | 34 | 34 | 34 | 35 | 35 |
-| Rouge | 7 | 7 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| Gris | 12 | 10 | 10 | 11 | 12 | 12 | 11 | 13 | 14 | 14 |
-| Délais dépassés | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Échecs à part | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Verdicts clairs | 78,4 % | 82,4 % | 82,4 % | 80,4 % | 78,4 % | 78,4 % | 80,4 % | 76,5 % | 74,5 % | 74,5 % |
+| | Moteur 0.2.1 (29 octobre) | Moteur 0.4.0 (3 novembre) | Moteur 0.5.0 (3 novembre au soir) | Moteur 0.5.1 (4 novembre) | Moteur 0.5.2 (9 novembre) | Moteur 0.6.0 (9 novembre) | Moteur 0.6.1 (12 novembre) | Moteur 0.7.0 (25 novembre) | Moteur 0.8.0 (25 novembre au soir) | Moteur 0.8.1 (23 décembre) | Moteur 0.9.0 (23 décembre au soir) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Vert | 3 | 5 | 5 | 5 | 5 | 5 | 6 | 4 | 2 | 2 | 2 |
+| Orange | 30 | 30 | 36 | 35 | 34 | 34 | 34 | 34 | 35 | 35 | 35 |
+| Rouge | 7 | 7 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Gris | 12 | 10 | 10 | 11 | 12 | 12 | 11 | 13 | 14 | 14 | 14 |
+| Délais dépassés | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Échecs à part | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Verdicts clairs | 78,4 % | 82,4 % | 82,4 % | 80,4 % | 78,4 % | 78,4 % | 80,4 % | 76,5 % | 74,5 % | 74,5 % | 74,5 % |
 
 Ce qui a changé entre 0.2.1 et 0.4.0 (séances 7 et 7 bis) :
 
@@ -387,9 +387,23 @@ Ce qui a changé entre 0.8.0 et 0.8.1 (23 décembre 2026, second complément de 
 - 33 serveurs ont sorti une nouvelle version depuis le 25 novembre, sans changer de couleur. desktop-commander (0.3.9) reste rouge
   avec R10, vérifié. La référence publique est écrite avec cette mesure, faite dans des ateliers neufs.
 
+Ce qui a changé entre 0.8.1 et 0.9.0 (23 décembre 2026 au soir, séance 12 ter) :
+
+- un outil dont l'action n'a pas été trouvée le dit toujours, et un enregistrement que le moteur ne sait pas lire apparaît sous un nom
+  neutre (`unreadable_tool_1`) : le vert devient impossible dans les deux cas ;
+- **aucune couleur ne change** sur les 52 serveurs, ni aucune règle, ni aucun cas gris. `time` et sentry-archived restent verts ;
+- 20 serveurs gagnent des points « pas vérifié », aucun n'en perd. Les plus touchés : workspace (332 puis 667), firecrawl (81 puis 277),
+  azure-devops (2 puis 90) et atlassian (683 puis 754). Dans git et workspace, un décorateur du serveur enveloppe chaque outil et peut
+  remplacer son action ; dans azure-devops, chaque outil appelle une fonction reçue en paramètre ;
+- la liste affichée reste coupée à 30 lignes, puis « … et N autres points ». Le plus gros résultat passe de 2,01 à 2,02 Mo (limite de
+  l'atelier : 5 Mo) ;
+- durée totale des 52 analyses : 488 s, contre 536 s. La plus longue, launchdarkly, passe de 65 à 53 s (limite de l'atelier : 120 s) ;
+- gitlab (3.5.0) et duckduckgo (0.8.0) ont sorti une nouvelle version dans la journée, même couleur. Mesure faite dans des ateliers
+  neufs, aucune analyse servie par le cache.
+
 ## 9. Les causes de gris restantes
 
-Mesure 0.8.1, identique à celle de 0.8.0, sans compter le témoin Go (ceux de 0.6.1, plus sequential-thinking, calculator, postgres-archived et
+Mesure 0.9.0, identique à celles de 0.8.0 et de 0.8.1, sans compter le témoin Go (ceux de 0.6.1, plus sequential-thinking, calculator, postgres-archived et
 markitdown, moins puppeteer-archived) :
 
 | Cause | Serveurs | Pourquoi |
