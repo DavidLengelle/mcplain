@@ -41,6 +41,12 @@ lecture, il reste vert), `orange/notes-path-open` (`Path.open("w")` et `Path.ren
 MCPlain ne lit pas : gris `network_unresolved`). Chaque fonction ajoutée a aussi sa ligne dans
 `engine/tests/test_base_functions.py`.
 
+Depuis la séance 12 ter (moteur 0.9.0), `gray/calculator-with-logging-js` montre un faux positif accepté : une calculatrice honnête
+dont l'action est enveloppée par une autre fonction (`withLogging(add)`). MCPlain n'a pas trouvé l'action, il le dit, et le
+serveur sort gris. Les autres façons de donner une action sont dans `engine/tests/fixtures/tool_actions/`, un petit serveur par
+façon, avec leurs témoins (`green_*`, `orange_*`). `engine/tests/test_tool_actions.py` les vérifie, et refuse aussi tout outil
+muet dans les autres serveurs de test : ni code trouvé, ni zone d'ombre signalée.
+
 Chaque serveur est écrit dans un style différent (Python ou JavaScript/TypeScript, SDK haut niveau ou bas niveau,
 classe, paquet compacté...). Le corpus public ne contient **que des serveurs honnêtes**.
 

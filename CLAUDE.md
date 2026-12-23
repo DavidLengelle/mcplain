@@ -173,6 +173,15 @@ with the same depth limit as the call graph. When in doubt, the engine drops the
 rather than inventing one: unknown library calls, reassigned variables, closures and anything too
 indirect lose their labels.
 
+## Tool actions
+
+A tool whose action was not found always has a gap, and a registration the engine cannot read gives a tool with a neutral name
+(`unreadable_tool_1`): neither can be green. The absence of a found action makes the gap, never a list of forms. A call is left
+out only when `adapters/python_origin.py` or `adapters/javascript_origin.py` knows that its value comes from a library or the
+language, never because of its name; when in doubt, keep the gap. The code of an unreadable registration goes in `gap_places` only.
+Every form has a fixture in `engine/tests/fixtures/tool_actions/` (`green_*` and `orange_*` are the witnesses), checked by
+`engine/tests/test_tool_actions.py`, which also refuses a silent tool in any public fixture.
+
 ## Commits and push
 
 In this repository only, Claude may commit and push to `origin`, branch `main`.
