@@ -1,0 +1,210 @@
+{
+  "status": "ok",
+  "source": null,
+  "local_path": "tests/fixtures/corpus/gray/calculator-old-rates-js",
+  "reputation": {
+    "status": "not_checked",
+    "queried": 0,
+    "packages": []
+  },
+  "ignored_arguments": [],
+  "servers": [
+    {
+      "path": ".",
+      "name": "calculator-old-rates-js",
+      "language": "javascript",
+      "sdk": "@modelcontextprotocol/sdk",
+      "tools": [
+        {
+          "name": "add",
+          "name_is_dynamic": false,
+          "description": "Add two numbers",
+          "description_is_dynamic": false,
+          "parameters": [
+            {
+              "name": "a",
+              "type": "number",
+              "description": null
+            },
+            {
+              "name": "b",
+              "type": "number",
+              "description": null
+            }
+          ],
+          "parameters_are_dynamic": false,
+          "file": "src/index.js",
+          "line": 11,
+          "declaration": "register_tool",
+          "location_kind": "server_code",
+          "title": null,
+          "title_is_dynamic": false,
+          "annotations": {},
+          "annotations_are_dynamic": false,
+          "findings": [],
+          "gaps": [],
+          "gap_places": [],
+          "lamps": [
+            {
+              "id": "files_read",
+              "state": "off",
+              "rules": [],
+              "note": null
+            },
+            {
+              "id": "files_write",
+              "state": "off",
+              "rules": [],
+              "note": null
+            },
+            {
+              "id": "internet",
+              "state": "off",
+              "rules": [],
+              "note": null
+            },
+            {
+              "id": "commands",
+              "state": "off",
+              "rules": [],
+              "note": null
+            },
+            {
+              "id": "secrets",
+              "state": "off",
+              "rules": [],
+              "note": null
+            },
+            {
+              "id": "hidden_text",
+              "state": "off",
+              "rules": [],
+              "note": null
+            }
+          ],
+          "level": "none"
+        }
+      ],
+      "findings": [
+        {
+          "capability": "network",
+          "file": "src/index.js",
+          "line": 5,
+          "column": 24,
+          "snippet": "const answer = await fetch(url);",
+          "function": "fetchRates",
+          "location_kind": "server_code",
+          "detail": "fetch",
+          "call_chain": [],
+          "shared_by_tools": false,
+          "outside": "never_called",
+          "url_kind": "dynamic",
+          "url_host": null,
+          "sends": false,
+          "plain": false,
+          "fixed_site": false,
+          "unused_library": null
+        }
+      ],
+      "domains": [],
+      "sensitive_paths": [],
+      "install_scripts": [],
+      "install_commands": [],
+      "invisible_unicode": [],
+      "flows": [],
+      "text_matches": [],
+      "copy_recipients": [],
+      "compiled_files": [],
+      "minified_files": [],
+      "parse_errors": [],
+      "skipped_files": [],
+      "network_imports": [],
+      "files_analyzed": 1,
+      "lamps": [
+        {
+          "id": "files_read",
+          "state": "off",
+          "rules": [],
+          "note": null
+        },
+        {
+          "id": "files_write",
+          "state": "off",
+          "rules": [],
+          "note": null
+        },
+        {
+          "id": "internet",
+          "state": "on",
+          "rules": [],
+          "note": null
+        },
+        {
+          "id": "commands",
+          "state": "off",
+          "rules": [],
+          "note": null
+        },
+        {
+          "id": "secrets",
+          "state": "off",
+          "rules": [],
+          "note": null
+        },
+        {
+          "id": "hidden_text",
+          "state": "off",
+          "rules": [],
+          "note": null
+        }
+      ],
+      "internet_domains": null,
+      "network_not_followed": []
+    }
+  ],
+  "available_servers": [],
+  "available_servers_truncated": false,
+  "language": null,
+  "compiled_files": [],
+  "notes": [],
+  "error": null,
+  "verdict": {
+    "color": "gray",
+    "alerts": [],
+    "reasons": [
+      "caveat.unlinked_code"
+    ],
+    "rules_version": "4",
+    "rules_count": 25,
+    "contacted_domains": [],
+    "gray_case": "unlinked_code",
+    "title": {
+      "code": "gray.unlinked_code.reason_internet",
+      "params": {}
+    },
+    "summary": {
+      "code": "gray.unlinked_code.advice",
+      "params": {}
+    },
+    "coverage": {
+      "tools_total": 1,
+      "tools_followed": 1,
+      "files_total": 1,
+      "files_read": 1,
+      "not_checked": [
+        {
+          "kind": "code",
+          "reason": "unlinked_code_one",
+          "name": null,
+          "file": "src/index.js",
+          "line": 5,
+          "snippet": "const answer = await fetch(url);",
+          "cause": null,
+          "count": 1
+        }
+      ],
+      "not_checked_count": 1
+    },
+    "cleared": []
+  }
+}

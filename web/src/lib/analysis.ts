@@ -14,7 +14,7 @@ export const OUTSIDE_KINDS = ["startup", "install", "never_called"] as const;
 export const LAMP_IDS = ["files_read", "files_write", "internet", "commands", "secrets", "hidden_text"] as const;
 export const LAMP_STATES = ["off", "on", "danger"] as const;
 export const TOOL_LEVELS = ["none", "warn", "danger"] as const;
-export const COVERAGE_KINDS = ["call", "description", "file", "network", "tools"] as const;
+export const COVERAGE_KINDS = ["call", "code", "description", "file", "network", "tools"] as const;
 export const MESSAGE_KEY_PATTERN = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;
 
 export type VerdictColor = (typeof VERDICT_COLORS)[number];
@@ -61,6 +61,7 @@ export type CoverageItem = {
   line: number | null;
   snippet: string | null;
   cause: string | null;
+  count: number | null;
 };
 
 export type Coverage = {
@@ -407,6 +408,7 @@ function coverageItem(value: unknown): CoverageItem {
     line: optionalInteger(fields.line),
     snippet: optionalText(fields.snippet),
     cause: optionalMessageKey(fields.cause),
+    count: optionalInteger(fields.count),
   };
 }
 

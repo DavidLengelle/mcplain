@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Gauge } from "@/components/report/gauge";
@@ -27,6 +27,7 @@ const FAILED = "npm-not-found.view";
 const MULTIPLE = "modelcontextprotocol-servers.view";
 const NETWORK = "network-unresolved.result";
 const PARTIAL = "partial-tracking.result";
+const UNLINKED = "unlinked-code.result";
 const ORANGE_PARTIAL = "orange-partial.result";
 const INSTALL_COMMAND = "install-command.result";
 const INSTALL_REQUEST = "install-request.result";
@@ -179,6 +180,15 @@ describe("lamps of a network not followed", () => {
   });
 });
 
+function longList(lines: number, total: number) {
+  const raw = rawView(PARTIAL) as { result: { verdict: { coverage: Record<string, unknown> } } };
+  const coverage = raw.result.verdict.coverage;
+  const [item] = coverage.not_checked as Record<string, unknown>[];
+  coverage.not_checked = Array.from({ length: lines }, (_, index) => ({ ...item, line: index + 1 }));
+  coverage.not_checked_count = total;
+  return parseAnalysisView(raw)!;
+}
+
 describe("partial gray", () => {
   it("shows the gray case of a network library not followed, then what was checked and what was not", () => {
     const { container } = renderWithIntl(<ReportView analysis={loadView(NETWORK)} />, "fr");
@@ -202,7 +212,7 @@ describe("partial gray", () => {
     expect(item?.textContent).toContain("MCPlain n'a pas vu où il s'en sert");
   });
 
-  it("lists a call not followed with its tool, its place and its line of code", () => {
+  it("lists a call not followed with its tool and its place, and its line of code in the technical details only", () => {
     const { container } = renderWithIntl(<ReportView analysis={loadView(PARTIAL)} />);
     const coverage = container.querySelector("[data-coverage]");
     expect(coverage?.textContent).toContain("Tools fully followed: 1 of 2. Files read: 1 of 1.");
@@ -211,8 +221,79 @@ describe("partial gray", () => {
     expect(item?.textContent).toContain("find");
     expect(item?.textContent).toContain("method of an object of unknown type");
     expect(item?.textContent).toMatch(/server\.py:\d+/);
-    expect(item?.textContent).toContain("index.search(text)");
-    expect(item?.querySelectorAll("[data-raw-text]").length).toBe(3);
+    expect(item?.querySelectorAll("[data-raw-text]").length).toBe(2);
+    expect(coverage?.textContent).not.toContain("index.search(text)");
+    expect(coverage?.textContent).toContain("The code of this point is in “Technical details”.");
+    const code = container.querySelector('#details-panel [data-coverage-code="call"]');
+    expect(code?.textContent).toContain("index.search(text)");
+    expect(code?.querySelectorAll("[data-raw-text]").length).toBe(3);
+  });
+
+  it.each([
+    [
+      "fr",
+      "Ce code contient de quoi aller sur Internet, mais MCPlain n'a pas trouvé ce qui s'en sert.",
+      "1 endroit où MCPlain n'a pas trouvé ce qui s'en sert",
+      "1 point n'a pas été vérifié.",
+      "Points non vérifiés, avec leur code",
+    ],
+    [
+      "en",
+      "This code is able to go on the Internet, but MCPlain could not find what uses it.",
+      "1 place where MCPlain could not find what uses it",
+      "1 point was not checked.",
+      "Points not checked, with their code",
+    ],
+  ])("shows the sensitive code with no use found (%s)", (locale, title, reason, total, details) => {
+    const { container } = renderWithIntl(<ReportView analysis={loadView(UNLINKED)} />, locale);
+    expect(container.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("gray");
+    expect(container.querySelector("[data-verdict]")?.textContent).toContain(title);
+    const item = container.querySelector('[data-coverage-item="code"]');
+    expect(item?.textContent).toContain(reason);
+    expect(item?.textContent).toContain("src/index.js:5");
+    expect(item?.textContent).not.toContain("fetch(url)");
+    expect(container.querySelector("[data-coverage-total]")?.textContent).toBe(total);
+    expect(container.querySelector("#details-panel")?.textContent).toContain(details);
+    expect(container.querySelector('#details-panel [data-coverage-code="code"]')?.textContent).toContain("fetch(url)");
+  });
+
+  it.each([
+    [1, 1, null],
+    [3, 3, null],
+    [4, 4, "Voir 1 point de plus"],
+    [30, 45, "Voir 27 points de plus"],
+  ])("folds a list of %i lines after the third, with the total always visible", (lines, total, button) => {
+    const { container } = renderWithIntl(<ReportView analysis={longList(lines, total)} />, "fr");
+    const missing = container.querySelector<HTMLElement>('[data-coverage-part="not-checked"]')!;
+    expect(missing.querySelectorAll("[data-coverage-item]").length).toBe(Math.min(lines, 3));
+    expect(missing.querySelector("[data-coverage-total]")?.textContent).toMatch(new RegExp(`^${total} points? n'`));
+    expect(container.querySelector("[data-coverage]")?.textContent).not.toContain("autres points.");
+    if (button === null) {
+      expect(within(missing).queryByRole("button")).toBeNull();
+    } else {
+      expect(within(missing).getByRole("button").textContent).toBe(button);
+    }
+  });
+
+  it("unfolds the rest with a button that says its state, and moves the focus to the first new line", () => {
+    const { container } = renderWithIntl(<ReportView analysis={longList(30, 45)} />, "fr");
+    const missing = container.querySelector<HTMLElement>('[data-coverage-part="not-checked"]')!;
+    const button = within(missing).getByRole("button");
+    const list = missing.querySelector("ul");
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-controls")).toBe(list?.id);
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(button.textContent).toBe("Voir moins");
+    const items = missing.querySelectorAll("[data-coverage-item]");
+    expect(items.length).toBe(30);
+    expect(document.activeElement).toBe(items[3]);
+    expect(missing.textContent).toContain("… et 15 autres points.");
+    expect(missing.querySelector("[data-coverage-total]")?.textContent).toBe("45 points n'ont pas été vérifiés.");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(missing.querySelectorAll("[data-coverage-item]").length).toBe(3);
   });
 
   it("says how many points were left out of a long list", () => {

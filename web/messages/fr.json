@@ -422,7 +422,11 @@
   "coverage": {
     "heading": "CE QUE MCPLAIN A PU LIRE",
     "checkedLabel": "VÉRIFIÉ",
-    "notCheckedLabel": "PAS VÉRIFIÉ"
+    "notCheckedLabel": "PAS VÉRIFIÉ",
+    "total": "{count, plural, one {# point n'a pas été vérifié.} other {# points n'ont pas été vérifiés.}}",
+    "showMore": "{count, plural, one {Voir # point de plus} other {Voir # points de plus}}",
+    "showLess": "Voir moins",
+    "codeInDetails": "{count, plural, one {Le code de ce point est dans les « Détails techniques ».} other {Le code de ces points est dans les « Détails techniques ».}}"
   },
   "lamps": {
     "heading": "LES VOYANTS",
@@ -508,7 +512,7 @@
     "invisible": "Caractères invisibles",
     "invisibleCount": "{label} × {count}",
     "outside": "Points hors des outils (démarrage, installation, paquet)",
-    "unresolved": "Appels non suivis, raison précise",
+    "unresolved": "Points non vérifiés, avec leur code",
     "reputation": "Réputation (OSV.dev)",
     "why": "Pourquoi ce paquet",
     "rules": "Version des règles",

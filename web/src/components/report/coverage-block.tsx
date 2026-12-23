@@ -1,5 +1,7 @@
+"use client";
+
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Coverage, CoverageItem, VerdictColor } from "@/lib/analysis";
 
@@ -7,12 +9,18 @@ import { EngineText } from "../engine-text";
 import { RawText } from "../raw-text";
 
 export const COVERAGE_HEADING_ID = "coverage-heading";
+export const COVERAGE_LIST_ID = "coverage-not-checked";
+export const COVERAGE_SHOWN = 3;
 
 function conclusionCode(color: VerdictColor): string {
   if (color === "gray") {
     return "coverage.nothing_found";
   }
   return "coverage.partial_verdict";
+}
+
+function hasCode(item: CoverageItem): boolean {
+  return item.snippet !== null && item.snippet !== "";
 }
 
 function placeOf(item: CoverageItem): string | null {
@@ -34,11 +42,23 @@ function Panel({ label, testId, children }: { label: string; testId: string; chi
   );
 }
 
-function NotCheckedItem({ item }: { item: CoverageItem }) {
+function reasonParams(item: CoverageItem): Record<string, string> {
+  if (item.count === null) {
+    return {};
+  }
+  return { count: String(item.count) };
+}
+
+function NotCheckedItem({ item, first }: { item: CoverageItem; first: boolean }) {
   const place = placeOf(item);
 
   return (
-    <li className="border-t border-line py-3 first:border-t-0 first:pt-0 last:pb-0" data-coverage-item={item.kind}>
+    <li
+      className="border-t border-line py-3 first:border-t-0 first:pt-0 last:pb-0"
+      data-coverage-item={item.kind}
+      data-first-revealed={first || undefined}
+      tabIndex={-1}
+    >
       <p className="text-base leading-normal">
         <strong className="font-semibold">
           <EngineText code={`coverage.kind.${item.kind}`} />
@@ -53,25 +73,71 @@ function NotCheckedItem({ item }: { item: CoverageItem }) {
         )}
       </p>
       <p className="mt-0.5 text-base leading-normal text-ink2">
-        <EngineText code={`coverage.reason.${item.reason}`} />
+        <EngineText code={`coverage.reason.${item.reason}`} params={reasonParams(item)} />
       </p>
       {place !== null && (
         <code className="mt-1.5 inline-block max-w-full rounded-md bg-code-bg px-2 py-0.5 text-[13px] text-ink [overflow-wrap:anywhere]">
           <RawText value={place} limit={200} />
         </code>
       )}
-      {item.snippet !== null && item.snippet !== "" && (
-        <div className="mt-1.5">
-          <RawText value={item.snippet} variant="block" limit={200} />
-        </div>
-      )}
     </li>
+  );
+}
+
+function NotCheckedList({ coverage }: { coverage: Coverage }) {
+  const t = useTranslations("coverage");
+  const [open, setOpen] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const items = coverage.not_checked;
+  const folded = Math.max(items.length - COVERAGE_SHOWN, 0);
+  const more = coverage.not_checked_count - items.length;
+  const withCode = items.some((item) => hasCode(item));
+  let shown = items;
+  let label = t("showLess");
+  if (!open) {
+    shown = items.slice(0, COVERAGE_SHOWN);
+    label = t("showMore", { count: folded });
+  }
+
+  useEffect(() => {
+    if (open) {
+      list.current?.querySelector<HTMLElement>("[data-first-revealed]")?.focus();
+    }
+  }, [open]);
+
+  return (
+    <>
+      <p className="mt-2 text-lg leading-[1.45]" data-coverage-total="">
+        {t("total", { count: coverage.not_checked_count })}
+      </p>
+      <ul id={COVERAGE_LIST_ID} ref={list} className="mt-3">
+        {shown.map((item, index) => (
+          <NotCheckedItem key={`${item.kind}-${index}`} item={item} first={index === COVERAGE_SHOWN} />
+        ))}
+      </ul>
+      {more > 0 && (open || folded === 0) && (
+        <p className="mt-3 text-sm text-ink2">
+          <EngineText code="coverage.more" params={{ count: String(more) }} />
+        </p>
+      )}
+      {folded > 0 && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={COVERAGE_LIST_ID}
+          onClick={() => setOpen(!open)}
+          className="mt-3 inline-flex min-h-11 cursor-pointer items-center rounded-[10px] border-[1.5px] border-btn-border px-3.5 py-2 text-sm font-medium"
+        >
+          {label}
+        </button>
+      )}
+      {withCode && <p className="mt-3 text-sm text-ink2">{t("codeInDetails", { count: coverage.not_checked_count })}</p>}
+    </>
   );
 }
 
 export function CoverageBlock({ coverage, color }: { coverage: Coverage; color: VerdictColor }) {
   const t = useTranslations("coverage");
-  const more = coverage.not_checked_count - coverage.not_checked.length;
   const counts = {
     followed: String(coverage.tools_followed),
     total: String(coverage.tools_total),
@@ -94,16 +160,7 @@ export function CoverageBlock({ coverage, color }: { coverage: Coverage; color: 
           </p>
         </Panel>
         <Panel label={t("notCheckedLabel")} testId="not-checked">
-          <ul className="mt-2">
-            {coverage.not_checked.map((item, index) => (
-              <NotCheckedItem key={`${item.kind}-${index}`} item={item} />
-            ))}
-          </ul>
-          {more > 0 && (
-            <p className="mt-3 text-sm text-ink2">
-              <EngineText code="coverage.more" params={{ count: String(more) }} />
-            </p>
-          )}
+          <NotCheckedList coverage={coverage} />
         </Panel>
       </div>
     </section>

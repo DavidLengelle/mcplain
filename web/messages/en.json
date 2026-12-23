@@ -422,7 +422,11 @@
   "coverage": {
     "heading": "WHAT MCPLAIN COULD READ",
     "checkedLabel": "CHECKED",
-    "notCheckedLabel": "NOT CHECKED"
+    "notCheckedLabel": "NOT CHECKED",
+    "total": "{count, plural, one {# point was not checked.} other {# points were not checked.}}",
+    "showMore": "{count, plural, one {Show # more point} other {Show # more points}}",
+    "showLess": "Show less",
+    "codeInDetails": "{count, plural, one {The code of this point is in “Technical details”.} other {The code of these points is in “Technical details”.}}"
   },
   "lamps": {
     "heading": "THE LAMPS",
@@ -508,7 +512,7 @@
     "invisible": "Invisible characters",
     "invisibleCount": "{label} × {count}",
     "outside": "Points outside the tools (startup, installation, package)",
-    "unresolved": "Calls not followed, precise cause",
+    "unresolved": "Points not checked, with their code",
     "reputation": "Reputation (OSV.dev)",
     "why": "Why this package",
     "rules": "Rules version",

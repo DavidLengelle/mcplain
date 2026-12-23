@@ -324,11 +324,19 @@ Pense à un contrôle technique : le garagiste te dit ce qu'il a contrôlé, pui
 | --- | --- | --- |
 | Titre | CE QUE MCPLAIN A PU LIRE | `messages/*.json`, clé `coverage.heading` |
 | VÉRIFIÉ | « Outils entièrement suivis : 1 sur 2. Fichiers lus : 1 sur 1. » puis « Rien de suspect dans ce qui a été lu. » | moteur : `coverage.checked`, `coverage.nothing_found`. Sur un orange ou un rouge, la deuxième phrase est « Une partie de ce serveur n'a pas pu être lue en entier. Le verdict ne porte que sur ce qui a été vérifié. » (`coverage.partial_verdict`) : « Rien de suspect » ne s'affiche que sur un gris |
-| PAS VÉRIFIÉ | une ligne par point : le type (appel, description, fichier, bibliothèque réseau, outils), le nom, l'emplacement `fichier:ligne`, la raison, et la ligne de code | moteur : `coverage.kind.*`, `coverage.reason.*` ; nom, emplacement et ligne de code par `RawText` |
-| Fin de liste | « … et 44 autres points. » quand le moteur a coupé la liste (30 points au plus) | moteur : `coverage.more` |
+| PAS VÉRIFIÉ, le total | « 45 points n'ont pas été vérifiés. », toujours visible, sans clic | `messages/*.json`, clé `coverage.total` ; le nombre vient du moteur |
+| PAS VÉRIFIÉ, la liste | une ligne par point : le type (appel, code sans usage trouvé, description, fichier, bibliothèque réseau, outils), le nom, l'emplacement `fichier:ligne` et la raison. Les 3 premières lignes, puis un bouton pour la suite | moteur : `coverage.kind.*`, `coverage.reason.*` ; nom et emplacement par `RawText` |
+| Le bouton | « Voir 27 points de plus », puis « Voir moins ». Pas de bouton pour 3 lignes ou moins | `coverage.showMore`, `coverage.showLess` |
+| Fin de liste | « … et 15 autres points. » quand le moteur a coupé la liste (30 points au plus), une fois la liste dépliée | moteur : `coverage.more` |
+| Sous la liste | « Le code de ces points est dans les « Détails techniques ». » | `coverage.codeInDetails` |
 
 Règles :
 
+- On plie, on ne cache pas : le total et la phrase « Le verdict ne porte que sur ce qui a été vérifié » restent visibles sans clic.
+- Le bouton marche au clavier et avec un lecteur d'écran : `aria-expanded` dit s'il est ouvert, `aria-controls` montre la liste,
+  et à l'ouverture le focus va sur la première ligne nouvelle.
+- La ligne de code d'un point est dans les « Détails techniques », sous « Points non vérifiés, avec leur code »
+  (`tech-details.tsx`), jamais dans la liste.
 - La couleur reste grise. La phrase « Ça ne veut pas dire que ce MCP est sûr » reste dans le bloc du verdict.
 - Le bloc n'existe que si le moteur l'envoie : jamais pour un vert ni pour un gris « rien lu » ; pour un orange ou un
   rouge, seulement si la lecture est incomplète. Le site ne calcule rien : il affiche les nombres du moteur.
@@ -340,8 +348,12 @@ phrase du moteur (« Ce code charge de quoi aller sur Internet (httpx), mais MCP
 sert. »). Le nom de la bibliothèque est un paramètre, donc il passe par `RawText`. Le voyant « Va sur Internet »
 est allumé et montre la note du moteur (`lamp.note`, ici « non suivi ») à la place des domaines.
 
-Les deux rapports de référence de ces cas sont `tests/fixtures/network-unresolved.result.json` et
-`tests/fixtures/partial-tracking.result.json`. Les captures Playwright `network-*.png` et `partial-*.png`
+Le cas gris `unlinked_code` (moteur 0.9.1) aussi : « Ce code contient de quoi aller sur Internet, mais MCPlain n'a pas trouvé ce
+qui s'en sert. » La liste a une seule ligne par serveur pour ce cas, en tête, avec le nombre d'endroits et le premier endroit.
+
+Les rapports de référence de ces cas sont `tests/fixtures/network-unresolved.result.json`,
+`tests/fixtures/partial-tracking.result.json` et `tests/fixtures/unlinked-code.result.json`. Les captures Playwright
+`network-*.png`, `partial-*.png` et `unlinked-*.png`
 (clair, sombre, 390 et 1280 px) sont dans `test-results/screens/`.
 
 `Gauge` (`size` : `full`, `compact`, `small`), `VerdictFrame` (`size` : `full`, `compact`) et `LampPanel` (`size` :

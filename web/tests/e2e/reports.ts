@@ -19,6 +19,7 @@ export const REPORTS = {
   awesome: "awesome-mcp-servers.view",
   network: "network-unresolved.result",
   partial: "partial-tracking.result",
+  unlinked: "unlinked-code.result",
   orangePartial: "orange-partial.result",
 } as const;
 
@@ -46,4 +47,13 @@ export function reportView(name: ReportName, id: string = ID): Json {
     error_code: null,
     result: data,
   };
+}
+
+export function longCoverage(lines: number, total: number): Json {
+  const view = reportView("partial") as { result: { verdict: { coverage: Json } } } & Json;
+  const coverage = view.result.verdict.coverage;
+  const [item] = coverage.not_checked as Json[];
+  coverage.not_checked = Array.from({ length: lines }, (_, index) => ({ ...item, line: index + 1 }));
+  coverage.not_checked_count = total;
+  return view;
 }

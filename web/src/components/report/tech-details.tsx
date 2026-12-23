@@ -125,7 +125,7 @@ function OutsideItem({ result, tools }: { result: AnalysisResult; tools: Tool[] 
 
 function UnresolvedItem({ result }: { result: AnalysisResult }) {
   const t = useTranslations("details");
-  const items = (result.verdict.coverage?.not_checked ?? []).filter((item) => item.cause !== null);
+  const items = (result.verdict.coverage?.not_checked ?? []).filter((item) => item.cause !== null || hasCode(item.snippet));
   if (items.length === 0) {
     return null;
   }
@@ -133,7 +133,8 @@ function UnresolvedItem({ result }: { result: AnalysisResult }) {
     <Item label={t("unresolved")} wide>
       <ul className="flex flex-col gap-1.5">
         {items.map((item, index) => (
-          <li key={index} data-unresolved-cause={item.cause}>
+          <li key={index} data-coverage-code={item.kind} data-unresolved-cause={item.cause}>
+            {item.name === null && <EngineText code={`coverage.kind.${item.kind}`} />}
             {item.name !== null && <RawText value={item.name} limit={120} />}
             {item.file !== null && (
               <span className="font-normal text-ink2">
@@ -141,15 +142,26 @@ function UnresolvedItem({ result }: { result: AnalysisResult }) {
                 <RawText value={coveragePlace(item.file, item.line)} limit={200} />
               </span>
             )}
-            <span className="font-normal text-ink2">
-              {t("colon")}
-              <EngineText code={`coverage.cause.${item.cause}`} />
-            </span>
+            {item.cause !== null && (
+              <span className="font-normal text-ink2">
+                {t("colon")}
+                <EngineText code={`coverage.cause.${item.cause}`} />
+              </span>
+            )}
+            {item.snippet !== null && hasCode(item.snippet) && (
+              <div className="mt-1.5 font-normal">
+                <RawText value={item.snippet} variant="block" limit={200} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
     </Item>
   );
+}
+
+function hasCode(snippet: string | null): boolean {
+  return snippet !== null && snippet !== "";
 }
 
 function coveragePlace(file: string, line: number | null): string {

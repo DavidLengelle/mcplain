@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./test";
 
 import { ID, serveAnalysis } from "./fake-api";
-import { reportView, type ReportName } from "./reports";
+import { longCoverage, reportView, type ReportName } from "./reports";
 
 const PAGE_COLORS = { light: "rgb(245, 247, 250)", dark: "rgb(12, 19, 27)" } as const;
 const VERDICTS: { name: ReportName; color: string; word: string; angle: string | null }[] = [
@@ -164,13 +164,36 @@ test("the card and the sheet of a tool not followed never say that it lights no 
   await expect(page.locator('[data-coverage-item="call"]')).toContainText("find");
 });
 
-test("a call not followed shows its line of code as raw text", async ({ page }) => {
+test("a call not followed shows its line of code as raw text in the technical details", async ({ page }) => {
   await serveAnalysis(page, [reportView("partial")]);
   await page.goto(`/analyses/${ID}`);
   const item = page.locator('[data-coverage-item="call"]');
   await expect(item).toContainText("Call not followed");
-  await expect(item.locator("[data-raw-text]")).toHaveCount(3);
+  await expect(item.locator("[data-raw-text]")).toHaveCount(2);
+  await expect(page.locator('#details-panel [data-coverage-code="call"] [data-raw-text]')).toHaveCount(3);
 });
+
+for (const width of [1280, 390]) {
+  test(`the points not checked fold after three lines and unfold with the keyboard at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await serveAnalysis(page, [longCoverage(30, 45)]);
+    await page.goto(`/fr/analyses/${ID}`);
+    const missing = page.locator('[data-coverage-part="not-checked"]');
+    await expect(missing.locator("[data-coverage-total]")).toHaveText("45 points n'ont pas été vérifiés.");
+    await expect(missing.locator("[data-coverage-item]")).toHaveCount(3);
+    const button = missing.getByRole("button", { name: "Voir 27 points de plus" });
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(missing.locator("[data-coverage-item]")).toHaveCount(30);
+    await expect(missing.locator("[data-coverage-item]").nth(3)).toBeFocused();
+    await expect(missing).toContainText("… et 15 autres points.");
+    await missing.getByRole("button", { name: "Voir moins" }).press("Space");
+    await expect(missing.locator("[data-coverage-item]")).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
 
 for (const theme of ["light", "dark"] as const) {
   test(`the orange read in part in the ${theme} theme says what the verdict covers, right after the verdict`, async ({ page }) => {
@@ -197,7 +220,7 @@ test("the orange read in part speaks English on the English page", async ({ page
   );
 });
 
-for (const name of ["green", "orange", "orangePartial", "red", "failed", "multiple", "network", "partial"] as const) {
+for (const name of ["green", "orange", "orangePartial", "red", "failed", "multiple", "network", "partial", "unlinked"] as const) {
   test(`the ${name} report fits a 390 pixel wide phone`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await serveAnalysis(page, [reportView(name)]);
