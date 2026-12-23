@@ -2,12 +2,14 @@
 
 import re
 import unicodedata
+from dataclasses import replace
 from pathlib import Path
 
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
 from mcplain.adapters.base import Adapter
+from mcplain.adapters.callgraph import COMMON_METHOD_NAMES
 from mcplain.adapters.common import (
     ANNOTATION_KEYS,
     BOOLEAN_NODES,
@@ -31,13 +33,16 @@ from mcplain.adapters.common import (
     text_from_pieces,
 )
 from mcplain.adapters.python_flow import PythonLowering
+from mcplain.adapters.python_origin import PythonOrigins, parameter_names
 from mcplain.adapters.python_syntax import dotted_parts, split_arguments
+from mcplain.adapters.python_tools import PythonRegistrations
 from mcplain.adapters.report import (
     FileReport,
     PackageContext,
     RawBlock,
     RawCall,
     RawCopy,
+    RawDoubt,
     RawFinding,
     RawFunction,
     RawGap,
@@ -47,6 +52,7 @@ from mcplain.adapters.report import (
     RawTool,
     table_gap,
 )
+from mcplain.adapters.scopes import BindingKind
 from mcplain.capabilities import (
     DOCKER_SOCKET_SUFFIX,
     NETWORK_BODY_KEYS,
@@ -144,6 +150,10 @@ NODE_TYPES: tuple[str, ...] = (
     "comment",
     "pair",
     "return_statement",
+    "for_statement",
+    "for_in_clause",
+    "as_pattern",
+    "named_expression",
 )
 SIMPLE_ESCAPES: dict[str, str] = {
     "\\": "\\",
@@ -189,11 +199,36 @@ SETUP_SCRIPT = "setup.py"
 OVERLOAD_DECORATORS: frozenset[str] = frozenset({"overload", "typing.overload", "typing_extensions.overload"})
 ACCESSOR_DECORATORS: frozenset[str] = frozenset({"setter", "deleter"})
 LOOKUP_METHOD = "get"
+SETATTR_NAME = "setattr"
 GETATTR_NAME = "getattr"
 PARTIAL_FUNCTIONS: frozenset[str] = frozenset({"functools.partial", "functools.partialmethod"})
 GROUPING_TYPES: frozenset[str] = frozenset({"conditional_expression", "boolean_operator", "parenthesized_expression"})
 NAMESPACE_FUNCTIONS: frozenset[str] = frozenset({"globals", "locals", "vars"})
 IMMEDIATE_CALLBACK_FUNCTIONS: frozenset[str] = frozenset({"map", "filter", "sorted", "sort", "min", "max", "reduce"})
+CALLING_FUNCTIONS: dict[str, int] = {
+    "Timer": 1,
+    "call_later": 1,
+    "call_soon": 0,
+    "filter": 0,
+    "map": 0,
+    "partial": 0,
+    "reduce": 0,
+    "run_in_executor": 1,
+    "run_sync": 0,
+    "starmap": 0,
+    "submit": 0,
+    "to_thread": 0,
+}
+CALLED_KEYWORDS: dict[str, str] = {
+    "Process": "target",
+    "Thread": "target",
+    "groupby": "key",
+    "max": "key",
+    "min": "key",
+    "partial": "func",
+    "sort": "key",
+    "sorted": "key",
+}
 
 
 def decode_escape(text: str) -> str:
@@ -422,19 +457,32 @@ class _PythonFile:
         self.tables: list[tuple[str, int, int, FunctionTable]] = []
         self.instances: list[tuple[str, int, int, tuple[str, str | None]]] = []
         self.lookups: list[tuple[str, int, int, Node]] = []
+        self.star_files: list[str] = []
+        self.library_stars: bool = False
+        self.actions: set[tuple[int, int]] = set()
+        self.tool_actions: list[tuple[RawTool, Node]] = []
+        self.handler_nodes: list[Node] = []
+        self.origins: PythonOrigins
 
     def run(self) -> FileReport:
         """Run every analysis step and return the file report"""
 
         self._index_imports()
         self._index_definitions()
+        self._index_dispatch()
+        self.origins = PythonOrigins(self)
         self._find_decorated_tools()
-        self._find_call_tools()
+        read = self._find_call_tools()
         self._find_low_level_tools()
+        PythonRegistrations(self, read).find()
         self._find_dispatch_blocks()
         self._find_capabilities()
         self._find_network_imports()
         self._find_calls()
+        self._find_decorators()
+        self._settle_actions()
+        self._find_held_members()
+        self.report.values = self.origins.exports()
         self._find_strings()
         self._find_comments_and_copies()
         self.report.flow_functions = PythonLowering(self).functions()
@@ -469,6 +517,12 @@ class _PythonFile:
                 continue
             self._note_import(module_name)
             source = self.internal_target(module_name)
+            if any(child.type == "wildcard_import" for child in statement.named_children):
+                if source is None:
+                    self.library_stars = True
+                else:
+                    self.star_files.append(source[0])
+                    self.report.star_exports.append(source[0])
             for child in statement.children_by_field_name("name"):
                 if child.type == "dotted_name":
                     imported = node_text(child)
@@ -557,6 +611,7 @@ class _PythonFile:
             name = definition.child_by_field_name("name")
             if name is not None:
                 self.classes.setdefault(node_text(name), definition)
+                self.report.classes.add(node_text(name))
                 self._index_class_constants(node_text(name), definition)
 
     def _index_class_constants(self, class_name: str, definition: Node) -> None:
@@ -580,7 +635,7 @@ class _PythonFile:
         parent = definition.parent
         overload = False
         if parent is not None and parent.type == "decorated_definition":
-            overload = self._is_overload(parent)
+            overload = self.is_overload(parent)
             parent = parent.parent
         owner = None
         if parent is not None and parent.type == "block" and parent.parent is not None:
@@ -601,11 +656,18 @@ class _PythonFile:
         self.function_names.add(name)
         self.report.functions.append(
             RawFunction(
-                name, definition.start_byte, definition.end_byte, scope_start, scope_end, module_level, overload
+                name,
+                definition.start_byte,
+                definition.end_byte,
+                scope_start,
+                scope_end,
+                module_level,
+                overload,
+                tuple(label for label, _ in parameter_names(definition) if label not in SELF_NAMES),
             )
         )
 
-    def _is_overload(self, decorated: Node) -> bool:
+    def is_overload(self, decorated: Node) -> bool:
         """Tell whether a definition is a typing overload stub or a property setter or deleter"""
 
         for decorator in decorated.children:
@@ -614,7 +676,7 @@ class _PythonFile:
             parts = dotted_parts(decorator.named_children[0])
             if not parts:
                 continue
-            qualified, _ = self._resolve(parts)
+            qualified, _ = self.resolve(parts)
             if qualified in OVERLOAD_DECORATORS or parts[-1] in ACCESSOR_DECORATORS:
                 return True
         return False
@@ -636,7 +698,7 @@ class _PythonFile:
                 return None
             return RawCall(offset, f"{class_name}.{parts[1]}")
         if parts[0] in self.aliases:
-            qualified, _ = self._resolve(parts)
+            qualified, _ = self.resolve(parts)
             target = self.internal_target(qualified)
             if target is None or target[1] is None:
                 return None
@@ -751,7 +813,7 @@ class _PythonFile:
         parts = dotted_parts(node)
         if not parts or parts[0] not in self.aliases:
             return False
-        qualified, imported = self._resolve(parts)
+        qualified, imported = self.resolve(parts)
         if not imported or self.internal_target(qualified) is not None:
             return False
         if qualified in PYTHON_OPEN_FUNCTIONS or qualified in PYTHON_ENV_GETTERS or qualified in PYTHON_ENV_MAPPINGS:
@@ -778,7 +840,7 @@ class _PythonFile:
             return self.instance_factories[parts[0]]
         if parts[0] not in self.aliases:
             return None
-        qualified, _ = self._resolve(parts)
+        qualified, _ = self.resolve(parts)
         target = self.internal_target(qualified)
         if target is None or target[1] is None or "." in target[1] or not target[1][:1].isupper():
             return None
@@ -890,27 +952,229 @@ class _PythonFile:
     def _find_calls(self) -> None:
         """Record calls, function references passed as arguments, and calls of package code that cannot be resolved"""
 
-        self._index_dispatch()
         for call in self.nodes["call"]:
             callee = call.child_by_field_name("function")
+            followed = None
             if callee is not None and not self._dynamic_call(call, callee):
-                target = self.call_target(callee, call.start_byte)
-                if target is not None:
-                    self.report.calls.append(target)
+                followed = self.call_target(callee, call.start_byte)
+                cause = None
+                if followed is not None:
+                    self.report.calls.append(followed)
+                    self._shadowed_call(callee, call.start_byte)
                 elif callee.type == "attribute":
                     self._method_call(callee, call.start_byte)
                 elif callee.type == "identifier":
-                    self._unresolved(call.start_byte, self._bound_cause(callee, call.start_byte))
+                    cause = self._bound_cause(callee, call.start_byte)
+                    self._unresolved(call.start_byte, cause)
+                if followed is None and cause is None:
+                    self._doubtful_call(callee, call.start_byte)
             positional, keywords = split_arguments(call.child_by_field_name("arguments"))
-            for argument in positional + list(keywords.values()):
+            for position, argument in [*enumerate(positional), *keywords.items()]:
                 if argument.type in REFERENCE_TYPES:
                     target = self.call_target(argument, argument.start_byte)
                     if target is not None:
-                        self.report.calls.append(target)
+                        self.report.calls.append(replace(target, reference=True))
                     elif argument.type == "identifier":
                         cause = self._bound_cause(argument, argument.start_byte)
                         if cause in FUNCTION_CAUSES:
                             self._unresolved(argument.start_byte, cause)
+                        else:
+                            self._doubtful_argument(argument, position, callee, followed)
+
+    def _shadowed_call(self, callee: Node, offset: int) -> None:
+        """Record a followed call whose name is also a parameter or another value where it is used"""
+
+        if callee.type != "identifier" or not self.origins.rebound(callee):
+            return
+        origin = self.origins.of(callee)
+        if origin.server or origin.values or origin.wraps or origin.wrapped:
+            self.report.gaps.append(RawGap(offset, TrackingGap.AMBIGUOUS))
+        elif origin.owners:
+            self.report.doubts.append(RawDoubt(offset, origin, name=node_text(callee)))
+
+    def _doubtful_call(self, callee: Node, offset: int) -> None:
+        """Record a call of a value, or of a member of a value, that is not known to come from a library or the language"""
+
+        member = None
+        if callee.type == "identifier":
+            if node_text(callee) in SELF_NAMES:
+                return
+            if any(item.kind is BindingKind.CLASS for item in self.origins.named(node_text(callee), offset)):
+                return
+            origin = self.origins.of(callee)
+        elif callee.type == "attribute":
+            attribute = callee.child_by_field_name("attribute")
+            target = callee.child_by_field_name("object")
+            if attribute is None or target is None or node_text(attribute).startswith("__"):
+                return
+            part = self.origins.part(callee)
+            if part is None:
+                member = node_text(attribute)
+                part = self.origins.of(target)
+            origin = part
+        else:
+            origin = self.origins.of(callee)
+        if not origin.outside:
+            self.report.doubts.append(RawDoubt(offset, origin, member, node_text(callee)))
+
+    def _doubtful_argument(
+        self, argument: Node, position: int | str, callee: Node | None, target: RawCall | None
+    ) -> None:
+        """Record a value given to a package function, or to a function that calls what it receives, like map"""
+
+        name = node_text(argument)
+        if target is None:
+            parts = dotted_parts(callee) or [""]
+            if position not in (CALLING_FUNCTIONS.get(parts[-1]), CALLED_KEYWORDS.get(parts[-1])):
+                return
+            origin = self.origins.of(argument)
+            if not origin.outside:
+                self.report.doubts.append(RawDoubt(argument.start_byte, origin, name=name))
+            return
+        origin = self.origins.of(argument)
+        if not origin.outside:
+            self.report.doubts.append(RawDoubt(argument.start_byte, origin, name=name, given_to=target, given_as=position))
+
+    def _find_decorators(self) -> None:
+        """Record the functions that a decorator of the server may replace, unless the decorator comes from a library"""
+
+        for decorated in self.nodes["decorated_definition"]:
+            definition = decorated.child_by_field_name("definition")
+            if definition is None or definition.type != "function_definition" or self.is_overload(decorated):
+                continue
+            expressions = [
+                child.named_children[0] for child in decorated.children if child.type == "decorator" and child.named_children
+            ]
+            servers: set[str] = set()
+            pending: list[Node] = []
+            for expression in expressions:
+                callee: Node | None = expression
+                if expression.type == "call":
+                    callee = expression.child_by_field_name("function")
+                if self._decorator_role(callee) is None:
+                    pending.append(expression)
+                    continue
+                pending = []
+                if callee is not None and callee.type == "attribute":
+                    servers.add(node_text(callee.child_by_field_name("object") or callee))
+            for expression in pending:
+                callee = expression
+                if expression.type == "call":
+                    callee = expression.child_by_field_name("function")
+                if callee is not None and callee.type == "attribute":
+                    if node_text(callee.child_by_field_name("object") or callee) in servers:
+                        continue
+                origin = self.origins.of(expression)
+                if not origin.outside:
+                    self.report.doubts.append(RawDoubt(definition.start_byte, origin, cause=UnresolvedCause.WRAPPER))
+
+    def _find_held_members(self) -> None:
+        """Remember the names under which an object holds code of the server, so that a call of one is never silent"""
+
+        held: list[tuple[str, Node]] = []
+        for call in self.nodes["call"]:
+            positional, keywords = split_arguments(call.child_by_field_name("arguments"))
+            held.extend(keywords.items())
+            callee = call.child_by_field_name("function")
+            if callee is None:
+                continue
+            if callee.type == "identifier" and node_text(callee) == SETATTR_NAME and len(positional) == 3:
+                held.append((self.static_text(positional[1]).value, positional[2]))
+            if self._constructed_class(call) is not None and not self.report.fills_fields:
+                self.report.fills_fields = any(not self.origins.carried(value).outside for value in positional)
+        for assignment in self.nodes["assignment"]:
+            left = assignment.child_by_field_name("left")
+            right = assignment.child_by_field_name("right")
+            if left is None:
+                continue
+            if left.type == "attribute" and right is not None:
+                held.append((node_text(left.child_by_field_name("attribute") or left), right))
+            elif left.type == "identifier" and assignment.child_by_field_name("type") is not None:
+                block = assignment.parent
+                while block is not None and block.type in ("expression_statement", "block"):
+                    block = block.parent
+                if block is not None and block.type == "class_definition":
+                    self.report.class_fields.add(node_text(left))
+        for name, value in held:
+            if name in self.report.held_members:
+                continue
+            certain = not self.origins.carried(value).outside
+            if certain or (name not in COMMON_METHOD_NAMES and self.origins.gives_function(value)):
+                self.report.held_members.add(name)
+
+    def add_call_handler(self, node: Node) -> None:
+        """Remember a tools/call handler, and that what it receives comes from the AI"""
+
+        self.handler_nodes.append(node)
+        for definition in self._definitions_of(node):
+            self.actions.add((definition.start_byte, definition.end_byte))
+
+    def definitions(self, name: str) -> list[Node]:
+        """Return the functions of the file the call graph knows under a name, like Class.method"""
+
+        places = {(item.start, item.end) for item in self.report.functions if item.name == name and not item.overload}
+        return [node for node in self.nodes["function_definition"] if (node.start_byte, node.end_byte) in places]
+
+    def _definitions_of(self, node: Node) -> list[Node]:
+        """Return the functions of the file a name may refer to: the first one written, and those visible where it is used"""
+
+        found = []
+        first = self._definition_for(node)
+        if first is not None:
+            found.append(first)
+        others: list[Node] = []
+        if node.type == "identifier":
+            others = self.origins.visible_functions(node)
+        elif node.type == "attribute":
+            target = self.call_target(node, node.start_byte)
+            if target is not None and target.file is None:
+                others = self.definitions(target.name)
+        found.extend(item for item in others if first is None or item.id != first.id)
+        return found
+
+    def _shared_name(self, node: Node, definitions: list[Node]) -> bool:
+        """Tell whether the name of an action is carried by several functions, or also by a parameter or another value"""
+
+        if len(definitions) > 1:
+            return True
+        if node.type == "identifier":
+            followed = bool(definitions) or self.call_target(node, node.start_byte) is not None
+            return followed and self.origins.rebound(node)
+        parts = dotted_parts(node)
+        if not definitions or not parts:
+            return False
+        return parts[0] in self.aliases and self.internal_target(self.resolve(parts)[0]) is None
+
+    def _settle_actions(self) -> None:
+        """Note why each action may lead to no function, and record the low-level tools/call handlers"""
+
+        for tool, node in self.tool_actions:
+            tool.missing = self._action_gap(node)
+        for node in self.handler_nodes:
+            start = node.start_byte
+            definitions = self._definitions_of(node)
+            missing = self._action_gap(node)
+            for definition in definitions:
+                self.report.call_handlers.append(RawHandler(definition.start_byte, definition.end_byte))
+            reference = None
+            if not definitions and node.type in REFERENCE_TYPES:
+                reference = self.call_target(node, start)
+            if reference is not None:
+                self.report.call_handlers.append(RawHandler(start, start, reference, missing))
+            if self._shared_name(node, definitions):
+                missing = RawGap(start, TrackingGap.AMBIGUOUS)
+                self.report.call_handlers.append(RawHandler(start, start, missing=missing))
+            elif not definitions and reference is None:
+                self.report.call_handlers.append(RawHandler(start, start, missing=missing))
+
+    def _action_gap(self, node: Node) -> RawGap:
+        """Return the gap of an action given in a way that leads to no function, with its cause when it is known"""
+
+        cause = self._value_cause(node, node.start_byte, 0)
+        if cause is None and node.type == "subscript":
+            if self._table_named(node.child_by_field_name("value"), node.start_byte) is not None:
+                cause = UnresolvedCause.FUNCTION_TABLE
+        return RawGap(node.start_byte, TrackingGap.UNRESOLVED_CALL, cause)
 
     def _unresolved(self, offset: int, cause: UnresolvedCause | None) -> None:
         """Record a call that may reach package code but that the call graph cannot resolve"""
@@ -958,7 +1222,7 @@ class _PythonFile:
         positional, keywords = split_arguments(current.child_by_field_name("arguments"))
         given = [argument for argument in positional + list(keywords.values()) if self._is_package_function(argument)]
         parts = dotted_parts(function)
-        if parts and self._resolve(parts)[0] in PARTIAL_FUNCTIONS:
+        if parts and self.resolve(parts)[0] in PARTIAL_FUNCTIONS:
             if given:
                 return UnresolvedCause.PARTIAL
             return None
@@ -983,7 +1247,7 @@ class _PythonFile:
             return True
         return any(node.start_byte <= call.start_byte < node.end_byte for call in self.nodes["call"])
 
-    def _resolve(self, parts: list[str]) -> tuple[str, bool]:
+    def resolve(self, parts: list[str]) -> tuple[str, bool]:
         """Return the qualified name of a dotted name and whether it was imported"""
 
         head = parts[0]
@@ -1021,7 +1285,7 @@ class _PythonFile:
             parts = dotted_parts(node.child_by_field_name("function"))
             positional, _ = split_arguments(node.child_by_field_name("arguments"))
             if parts and positional:
-                qualified, imported = self._resolve(parts)
+                qualified, imported = self.resolve(parts)
                 if imported and qualified in PYTHON_TEXT_HELPERS:
                     return mark_dynamic(self.static_text(positional[0], depth + 1))
         return dynamic_text()
@@ -1127,12 +1391,13 @@ class _PythonFile:
         declaration: DeclarationKind,
         offset: int,
         skip_first_positional: bool = False,
-    ) -> None:
-        """Build a tool from a function definition and optional decorator arguments"""
+    ) -> RawTool | None:
+        """Build a tool from a function definition and optional decorator arguments, once for each function"""
 
         if definition.id in self.tool_definitions:
-            return
+            return None
         self.tool_definitions.add(definition.id)
+        self.actions.add((definition.start_byte, definition.end_byte))
         name_node = definition.child_by_field_name("name")
         name = ""
         if name_node is not None:
@@ -1172,6 +1437,7 @@ class _PythonFile:
         self._declare(tool, keywords)
         tool.description_range = self._description_range(keywords, description)
         self.report.tools.append(tool)
+        return tool
 
     def _description_range(self, keywords: dict[str, Node], description: TextValue) -> tuple[int, int] | None:
         """Return where a description computed at runtime is written, so its origin can be traced"""
@@ -1316,6 +1582,7 @@ class _PythonFile:
                 if role == TOOL_ATTRIBUTE:
                     self._function_tool(definition, arguments, DeclarationKind.DECORATOR, decorated.start_byte)
                 elif role == CALL_TOOL_ATTRIBUTE:
+                    self.actions.add((definition.start_byte, definition.end_byte))
                     self.report.call_handlers.append(RawHandler(definition.start_byte, definition.end_byte))
 
     def _decorator_role(self, callee: Node | None) -> str | None:
@@ -1329,7 +1596,7 @@ class _PythonFile:
                 return node_text(attribute)
             return None
         if callee.type == "identifier":
-            qualified, imported = self._resolve([node_text(callee)])
+            qualified, imported = self.resolve([node_text(callee)])
             parts = qualified.split(".")
             if imported and parts[-1] == TOOL_ATTRIBUTE and parts[0] in TOOL_SDK_ROOTS:
                 return TOOL_ATTRIBUTE
@@ -1346,14 +1613,15 @@ class _PythonFile:
                 return self.functions.get(node_text(attribute))
         return None
 
-    def _find_call_tools(self) -> None:
-        """Find x.add_tool(fn), x.tool(fn) and Tool.from_function(fn) registrations"""
+    def _find_call_tools(self) -> set[int]:
+        """Find x.add_tool(fn), x.tool(fn) and Tool.from_function(fn) registrations, and return the calls that were read"""
 
+        read: set[int] = set()
         for call in self.nodes["call"]:
             arguments = call.child_by_field_name("arguments")
             positional, keywords = split_arguments(arguments)
             if CALL_TOOL_KEYWORD in keywords:
-                self._register_call_handler(keywords[CALL_TOOL_KEYWORD])
+                self.add_call_handler(keywords[CALL_TOOL_KEYWORD])
             callee = call.child_by_field_name("function")
             if callee is None or callee.type != "attribute":
                 continue
@@ -1362,14 +1630,16 @@ class _PythonFile:
             if attribute is None or target_object is None:
                 continue
             method = node_text(attribute)
+            declaration = None
             if method == "from_function" and node_text(target_object).endswith("Tool"):
-                self._register_function(call, positional, keywords, arguments, DeclarationKind.FROM_FUNCTION)
-            elif method == "add_tool":
-                if positional and positional[0].type == "call":
-                    continue
-                self._register_function(call, positional, keywords, arguments, DeclarationKind.ADD_TOOL)
+                declaration = DeclarationKind.FROM_FUNCTION
+            elif method == "add_tool" and not (positional and positional[0].type == "call"):
+                declaration = DeclarationKind.ADD_TOOL
             elif self._is_tool_call(call, method, positional):
-                self._register_function(call, positional, keywords, arguments, DeclarationKind.ADD_TOOL)
+                declaration = DeclarationKind.ADD_TOOL
+            if declaration is not None and self._register_function(call, positional, keywords, arguments, declaration):
+                read.add(call.id)
+        return read
 
     def _is_tool_call(self, call: Node, method: str, positional: list[Node]) -> bool:
         """Tell whether x.tool(fn) is used as a call that registers a function"""
@@ -1378,18 +1648,6 @@ class _PythonFile:
             return False
         return bool(positional) and positional[0].type in ("identifier", "attribute")
 
-    def _register_call_handler(self, node: Node) -> None:
-        """Remember a handler given to on_call_tool=, defined here or imported from the package"""
-
-        handler = self._definition_for(node)
-        if handler is not None:
-            self.report.call_handlers.append(RawHandler(handler.start_byte, handler.end_byte))
-            return
-        if node.type in REFERENCE_TYPES:
-            reference = self.call_target(node, node.start_byte)
-            if reference is not None:
-                self.report.call_handlers.append(RawHandler(reference=reference))
-
     def _register_function(
         self,
         call: Node,
@@ -1397,20 +1655,24 @@ class _PythonFile:
         keywords: dict[str, Node],
         arguments: Node | None,
         declaration: DeclarationKind,
-    ) -> None:
-        """Register the function passed to a registration call as a tool"""
+    ) -> bool:
+        """Register the function passed to a registration call as a tool, and tell whether the call could be read"""
 
         target = None
         if positional:
             target = positional[0]
         else:
             target = keywords.get("fn") or keywords.get("tool")
-        if target is None:
-            return
-        definition = self._definition_for(target)
-        if definition is not None:
-            self._function_tool(definition, arguments, declaration, call.start_byte, skip_first_positional=True)
-            return
+        if target is None or (target.type not in REFERENCE_TYPES and "name" not in keywords):
+            return False
+        definitions = self._definitions_of(target)
+        shared = self._shared_name(target, definitions)
+        if definitions:
+            built = self._function_tool(definitions[0], arguments, declaration, call.start_byte, skip_first_positional=True)
+            if built is not None:
+                built.bodies.extend((item.start_byte, item.end_byte) for item in definitions[1:])
+                self._note_action(built, target, shared)
+            return True
         entries = []
         if target.type in REFERENCE_TYPES:
             entry = self.call_target(target, call.start_byte)
@@ -1439,6 +1701,15 @@ class _PythonFile:
         self._declare(tool, keywords)
         tool.description_range = self._description_range(keywords, description)
         self.report.tools.append(tool)
+        self._note_action(tool, target, shared)
+        return True
+
+    def _note_action(self, tool: RawTool, node: Node, shared: bool) -> None:
+        """Remember how the action of a tool is written, and whether several functions or values carry its name"""
+
+        self.tool_actions.append((tool, node))
+        if shared:
+            tool.doubts.append(RawGap(node.start_byte, TrackingGap.AMBIGUOUS))
 
     def _find_low_level_tools(self) -> None:
         """Find Tool(name=..., description=...) objects of the low-level server"""
@@ -1640,7 +1911,7 @@ class _PythonFile:
         parts = dotted_parts(node.child_by_field_name("function"))
         if not parts:
             return None
-        qualified, imported = self._resolve(parts)
+        qualified, imported = self.resolve(parts)
         if imported and qualified in PYTHON_NETWORK_CLIENTS:
             return qualified
         if self.local_socket(node):
@@ -1655,7 +1926,7 @@ class _PythonFile:
         parts = dotted_parts(call.child_by_field_name("function"))
         if not parts:
             return False
-        qualified, imported = self._resolve(parts)
+        qualified, imported = self.resolve(parts)
         positional, keywords = split_arguments(call.child_by_field_name("arguments"))
         return self.unix_socket(qualified, imported, positional, keywords)
 
@@ -1670,7 +1941,7 @@ class _PythonFile:
         family_parts = dotted_parts(family)
         if not family_parts:
             return False
-        resolved, family_imported = self._resolve(family_parts)
+        resolved, family_imported = self.resolve(family_parts)
         return family_imported and resolved == PYTHON_LOCAL_SOCKET_FAMILY
 
     def _index_client_factories(self) -> None:
@@ -1738,7 +2009,7 @@ class _PythonFile:
             parts = dotted_parts(annotation.named_children[0])
             if not parts:
                 continue
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             if imported and qualified in PYTHON_NETWORK_CLIENTS:
                 fixed = self._parameter_base(definition, position, node_text(name))
                 self._bind_client(node_text(name), parameter, qualified, fixed)
@@ -1784,7 +2055,7 @@ class _PythonFile:
         parts = dotted_parts(construction.child_by_field_name("function"))
         if not parts:
             return False
-        qualified, imported = self._resolve(parts)
+        qualified, imported = self.resolve(parts)
         if not imported or qualified not in PYTHON_BASE_URL_CLIENTS:
             return False
         positional, keywords = split_arguments(construction.child_by_field_name("arguments"))
@@ -1819,7 +2090,7 @@ class _PythonFile:
             parts = dotted_parts(node.child_by_field_name(field))
             if not parts:
                 return False
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             return imported and qualified in known
         if node.type == "identifier" and not self._is_parameter(node_text(node), at):
             value = self._value_of(node, at)
@@ -1960,7 +2231,7 @@ class _PythonFile:
             parts = dotted_parts(subscript.child_by_field_name("value"))
             if not parts:
                 continue
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             if imported and qualified in PYTHON_ENV_MAPPINGS:
                 self._env_access(subscript, subscript.child_by_field_name("subscript"))
         for attribute in self.nodes["attribute"]:
@@ -1978,7 +2249,7 @@ class _PythonFile:
             return
         parts = dotted_parts(callee)
         if parts:
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             if imported and qualified in PYTHON_OPEN_FUNCTIONS:
                 self._open_call(call, arguments, qualified)
                 return
@@ -2092,7 +2363,7 @@ class _PythonFile:
             parts = dotted_parts(node)
             if not parts:
                 return False
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             return imported and qualified in PYTHON_PLAIN_VALUES
         if kind == "call":
             return self._plain_call(node, call, depth)
@@ -2105,7 +2376,7 @@ class _PythonFile:
         positional, keywords = split_arguments(node.child_by_field_name("arguments"))
         parts = dotted_parts(callee)
         if parts:
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             if qualified in PYTHON_PLAIN_CALLS and imported and not positional and not keywords:
                 return True
             if qualified in PYTHON_PLAIN_WRAPPERS or (imported and qualified in PACKAGE_VERSION_CALLS):
@@ -2227,7 +2498,7 @@ class _PythonFile:
         parts = dotted_parts(node)
         if not parts or self._assigned_in_file(parts[0]):
             return False
-        qualified, imported = self._resolve(parts)
+        qualified, imported = self.resolve(parts)
         module, _, constant = qualified.rpartition(".")
         return imported and module == PYTHON_OS_CONSTANTS and constant in PYTHON_READ_OPEN_FLAGS
 
@@ -2338,7 +2609,7 @@ class _PythonFile:
             parts = dotted_parts(function)
             if not parts:
                 return False
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             return imported and qualified in PYTHON_PATH_CLASSES
         if node.type == "binary_operator":
             operator = node.child_by_field_name("operator")
@@ -2383,7 +2654,7 @@ class _PythonFile:
             parts = dotted_parts(target)
             if not parts:
                 return False
-            qualified, imported = self._resolve(parts)
+            qualified, imported = self.resolve(parts)
             return imported and qualified in PYTHON_PATH_CLASSES
         return False
 
@@ -2406,7 +2677,7 @@ class _PythonFile:
         parts = dotted_parts(attribute)
         if not parts:
             return
-        qualified, imported = self._resolve(parts)
+        qualified, imported = self.resolve(parts)
         if not imported or qualified not in PYTHON_ENV_MAPPINGS:
             return
         parent = attribute.parent
@@ -2422,7 +2693,7 @@ class _PythonFile:
                 function = grandparent.child_by_field_name("function")
                 parent_parts = dotted_parts(parent)
                 if function is not None and function.id == parent.id and parent_parts:
-                    parent_name, _ = self._resolve(parent_parts)
+                    parent_name, _ = self.resolve(parent_parts)
                     if parent_name in PYTHON_ENV_GETTERS:
                         return
         self._add(Capability.ENV_READ, attribute, qualified)

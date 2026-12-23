@@ -20,6 +20,7 @@ CASES: list[tuple[str, str, UnresolvedCause]] = [
     ("notes-object-method-js", "show_note", UnresolvedCause.OBJECT_METHOD),
     ("notes-object-arrow-js", "show_note", UnresolvedCause.OBJECT_METHOD),
     ("notes-wrapper-js", "show_note", UnresolvedCause.WRAPPER),
+    ("calculator-with-logging-js", "add", UnresolvedCause.WRAPPER),
     ("notes-call-apply-js", "show_note", UnresolvedCause.CALL_APPLY),
     ("notes-server-method-js", "show_note", UnresolvedCause.SERVER_METHOD),
     ("calculator-operator-table", "calculate", UnresolvedCause.FUNCTION_TABLE),

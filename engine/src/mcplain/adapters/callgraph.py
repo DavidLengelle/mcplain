@@ -2,14 +2,15 @@
 
 from bisect import bisect_left
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from mcplain.adapters.report import FileReport, RawCall, RawFunction
+from mcplain.adapters.report import SERVER, FileReport, Origin, RawCall, RawDoubt, RawFunction
 from mcplain.models import TrackingGap, UnresolvedCause
 
 type GapMark = tuple[int, TrackingGap, UnresolvedCause | None]
 
 MAX_EXPORT_HOPS = 3
+DEFAULT_EXPORT = "default"
 COMMON_METHOD_NAMES: frozenset[str] = frozenset(
     {
         "add",
@@ -148,6 +149,8 @@ class CallGraph:
         self._server_method_calls: dict[str, list[RawCall]] = {}
         self._gap_offsets: dict[str, list[GapMark]] = {}
         self._ranges: dict[str, list[tuple[int, int]]] = {}
+        self._doubts: dict[str, list[RawDoubt]] = {}
+        self._doubt_offsets: dict[str, list[int]] = {}
         self.method_names: set[str] = set()
         for path, report in reports.items():
             names: dict[str, list[int]] = {}
@@ -168,6 +171,14 @@ class CallGraph:
             self._server_method_calls[path] = sorted(report.server_method_calls, key=lambda call: call.offset)
             self._gap_offsets[path] = sorted(((gap.offset, gap.gap, gap.cause) for gap in report.gaps), key=_mark_order)
             self._ranges[path] = sorted(set(report.function_ranges))
+            self._doubts[path] = sorted(report.doubts, key=lambda doubt: doubt.offset)
+            self._doubt_offsets[path] = [doubt.offset for doubt in self._doubts[path]]
+        self.server_members = set(self.method_names)
+        for report in reports.values():
+            self.server_members |= report.held_members
+        if any(report.fills_fields for report in reports.values()):
+            for report in reports.values():
+                self.server_members |= report.class_fields
         self.common_server_methods = self.method_names & COMMON_METHOD_NAMES
         self.method_names -= COMMON_METHOD_NAMES
 
@@ -233,7 +244,7 @@ class CallGraph:
                 return file, index
         if hops >= MAX_EXPORT_HOPS:
             return None
-        if name == "default" and report.default_export is not None:
+        if name == DEFAULT_EXPORT and report.default_export is not None:
             return self._exported(file, report.default_export, hops + 1)
         if name in report.reexports:
             target_file, target_name = report.reexports[name]
@@ -247,6 +258,208 @@ class CallGraph:
             if found is not None:
                 return found
         return None
+
+    def origin(self, file: str, name: str, hops: int = 0) -> Origin:
+        """Tell where a value a package file exports or holds comes from: the server unless it is known to come from outside"""
+
+        report = self.reports.get(file)
+        if report is None or hops > MAX_EXPORT_HOPS:
+            return SERVER
+        if any(report.functions[index].module_level for index in self._names[file].get(name, [])) or name in report.classes:
+            return SERVER
+        if name in report.values:
+            return self.settle(report.values[name], hops + 1)
+        if name == DEFAULT_EXPORT and report.default_export is not None:
+            return self.origin(file, report.default_export, hops + 1)
+        if name in report.reexports:
+            return self.origin(*report.reexports[name], hops + 1)
+        if len(report.star_exports) == 1:
+            return self.origin(report.star_exports[0], name, hops + 1)
+        return SERVER
+
+    def provides(self, file: str, name: str, lists: bool, hops: int = 0) -> bool:
+        """Tell whether a package file holds a server under a name, or a list of tools, following re-exports"""
+
+        report = self.reports.get(file)
+        if report is None or hops > MAX_EXPORT_HOPS:
+            return False
+        held = report.servers
+        if lists:
+            held = report.tool_lists
+        if name in held:
+            return True
+        if not lists and name in report.server_sources:
+            return self.provides(*report.server_sources[name], lists, hops + 1)
+        if name in report.reexports:
+            return self.provides(*report.reexports[name], lists, hops + 1)
+        return any(self.provides(star, name, lists, hops + 1) for star in report.star_exports)
+
+    def settle(self, origin: Origin, hops: int = 0, called: bool = False) -> Origin:
+        """Replace the values taken from other files by where they come from; a parameter of another file is the server's"""
+
+        settled = Origin(origin.server, origin.owners, wraps=origin.wraps, undeclared=origin.undeclared)
+        for file, name in origin.values:
+            if called and self.resolve_class(file, RawCall(0, name, file)) is not None:
+                continue
+            found = self.origin(file, name, hops)
+            settled = settled.join(replace(found, server=found.server or bool(found.owners), owners=frozenset()))
+        for file, name, place, offset in origin.wrapped:
+            call = RawCall(0, name, file)
+            if self.resolve(file, call) is None:
+                if self.resolve_class(file, call) is not None or self.origin(file, name, hops).outside:
+                    continue
+            settled = settled.join(Origin(wraps=frozenset({(place, offset)})))
+        return settled
+
+    def _known_name(self, file: str, name: str) -> bool:
+        """Tell whether a package file defines, holds or passes on a name"""
+
+        report = self.reports[file]
+        return name in report.values or name in report.reexports or name in report.classes or bool(report.star_exports)
+
+    def _value_mark(self, file: str, call: RawCall) -> GapMark | None:
+        """Return the gap of a call that reaches a value of the package instead of a function, or None when it reaches no code"""
+
+        target = call.file or file
+        report = self.reports.get(target)
+        if report is None or call.key is not None or call.reference:
+            return None
+        owner, _, member = call.name.rpartition(".")
+        if not owner and self.resolve_class(file, call) is not None:
+            return None
+        if call.name in report.values:
+            if self.settle(report.values[call.name]).outside:
+                return None
+            if owner:
+                return call.offset, TrackingGap.UNRESOLVED_CALL, UnresolvedCause.OBJECT_METHOD
+            return call.offset, TrackingGap.UNRESOLVED_CALL, UnresolvedCause.ALIAS
+        if owner:
+            if owner in report.classes or not self._known_name(target, owner):
+                return None
+            return self._doubt_mark(RawDoubt(call.offset, SERVER, member), self.origin(target, owner))
+        if not self._known_name(target, call.name) and self._known_name(target, DEFAULT_EXPORT):
+            return self._doubt_mark(RawDoubt(call.offset, SERVER, call.name), self.origin(target, DEFAULT_EXPORT))
+        if self.origin(target, call.name).outside:
+            return None
+        return call.offset, TrackingGap.UNRESOLVED_CALL, UnresolvedCause.ALIAS
+
+    def resolve_class(self, file: str, call: RawCall, hops: int = 0) -> tuple[str, str] | None:
+        """Return the file and the name of a package class, following re-exports"""
+
+        target = call.file or file
+        report = self.reports.get(target)
+        if report is None or hops > MAX_EXPORT_HOPS:
+            return None
+        if call.name in report.classes:
+            return target, call.name
+        if call.name == DEFAULT_EXPORT and report.default_export is not None:
+            return self.resolve_class(target, RawCall(call.offset, report.default_export), hops + 1)
+        if call.name in report.reexports:
+            next_file, name = report.reexports[call.name]
+            return self.resolve_class(next_file, RawCall(call.offset, name, next_file), hops + 1)
+        for star in report.star_exports:
+            found = self.resolve_class(star, RawCall(call.offset, call.name, star), hops + 1)
+            if found is not None:
+                return found
+        return None
+
+    def _doubt_mark(self, doubt: RawDoubt, origin: Origin) -> GapMark | None:
+        """Return the gap of a doubtful call once the origin of its value is known, or None when it runs no code of the server"""
+
+        if origin.outside:
+            return None
+        if doubt.member is None or origin.wraps or origin.undeclared:
+            return doubt.offset, TrackingGap.UNRESOLVED_CALL, doubt.cause
+        if doubt.member not in self.server_members:
+            return None
+        if doubt.member in COMMON_METHOD_NAMES and not origin.server:
+            return None
+        return doubt.offset, TrackingGap.UNRESOLVED_CALL, UnresolvedCause.OBJECT_METHOD
+
+    def _doubts_in(self, region: Region, skipped: list[Region] | None = None) -> list[RawDoubt]:
+        """Return the calls inside a region whose value may be code of the server"""
+
+        nested = self._nested(region)
+        start, end = self._between(self._doubt_offsets.get(region.file, []), region)
+        return [
+            doubt
+            for doubt in self._doubts.get(region.file, [])[start:end]
+            if not _within(nested, doubt.offset) and not _inside(skipped or [], region.file, doubt.offset)
+        ]
+
+    def _settle_doubts(self, result: Walk, regions: list[Region], skipped: list[Region]) -> None:
+        """Add the gaps of doubtful calls; a parameter is not in doubt when the function that receives it was walked"""
+
+        found = [(region.file, doubt) for region in regions for doubt in self._doubts_in(region, skipped)]
+        if not found:
+            return
+        walked: dict[str, list[tuple[int, int]]] = {}
+        for region in regions:
+            walked.setdefault(region.file, []).append((region.start, region.end))
+        called: set[tuple[str, int, str]] = set()
+        given: list[tuple[str, RawDoubt, Origin, tuple[str, int, str]]] = []
+        pending: list[tuple[str, RawDoubt, Origin]] = []
+        for file, doubt in found:
+            settled = self.settle(doubt.origin, called=doubt.member is None)
+            left = frozenset(
+                (start, end)
+                for start, end in settled.owners
+                if not any(first <= start and end <= last for first, last in walked[file])
+            )
+            wraps = frozenset(
+                (place, offset)
+                for place, offset in settled.wraps
+                if not any(first <= offset < last for first, last in walked.get(place, []))
+            )
+            rest = replace(settled, owners=left, wraps=wraps)
+            received = {(file, start, doubt.name or "") for start, _ in settled.owners - left}
+            if doubt.given_to is not None:
+                parameter = self._parameter(file, doubt)
+                if parameter is not None:
+                    given.append((file, doubt, rest, parameter))
+                continue
+            if doubt.member is None:
+                called |= received
+            pending.append((file, doubt, rest))
+        pending.extend(self._given_doubts(given, called))
+        explained = {(file, offset) for file, offset, _, _ in result.places}
+        for file, doubt, origin in pending:
+            mark = self._doubt_mark(doubt, origin)
+            if mark is not None and (file, doubt.offset) not in explained:
+                result.add(file, {mark})
+
+    def _parameter(self, file: str, doubt: RawDoubt) -> tuple[str, int, str] | None:
+        """Return the parameter that receives a value given to a package function, as file, function and name"""
+
+        if doubt.given_to is None:
+            return None
+        target = self.resolve(file, doubt.given_to)
+        if target is None:
+            return None
+        function = self.function(*target)
+        if isinstance(doubt.given_as, str):
+            return target[0], function.start, doubt.given_as
+        if doubt.given_as >= len(function.parameters):
+            return None
+        return target[0], function.start, function.parameters[doubt.given_as]
+
+    def _given_doubts(
+        self, given: list[tuple[str, RawDoubt, Origin, tuple[str, int, str]]], called: set[tuple[str, int, str]]
+    ) -> list[tuple[str, RawDoubt, Origin]]:
+        """Return the values given to a function that calls what it receives, directly or by giving it to another one"""
+
+        changed = True
+        while changed:
+            changed = False
+            for file, doubt, _, parameter in given:
+                if parameter not in called:
+                    continue
+                for start, _ in doubt.origin.owners:
+                    passed = (file, start, doubt.name or "")
+                    if passed not in called:
+                        called.add(passed)
+                        changed = True
+        return [(file, doubt, origin) for file, doubt, origin, parameter in given if parameter in called]
 
     def _nested(self, region: Region) -> list[tuple[int, int]]:
         """Return the function ranges strictly inside a region, when only its own body counts"""
@@ -308,7 +521,10 @@ class CallGraph:
                 continue
             if self.resolve(region.file, call) is None:
                 method = call.name.rsplit(".", 1)[-1]
-                if "." in call.name and method in self.method_names:
+                mark = self._value_mark(region.file, call)
+                if mark is not None:
+                    gaps.add(mark)
+                elif "." in call.name and method in self.method_names:
                     gaps.add((call.offset, TrackingGap.UNKNOWN_TYPE, None))
             elif self.ambiguous(region.file, call):
                 gaps.add((call.offset, TrackingGap.AMBIGUOUS, None))
@@ -327,6 +543,7 @@ class CallGraph:
         seen: set[tuple[str, int]] = set()
         visited: set[tuple[str, int]] = set()
         queue: deque[tuple[tuple[str, int], tuple[Step, ...], bool]] = deque()
+        regions = list(roots)
         for root in roots:
             nested = self._nested(root)
             result.add(root.file, self.region_gap_places(root, skipped))
@@ -345,6 +562,7 @@ class CallGraph:
             function = self.function(file, index)
             region = Region(file, function.start, function.end, own_body)
             nested = self._nested(region)
+            regions.append(region)
             result.add(file, self.region_gap_places(region))
             for finding_index in self._findings_in(region, nested):
                 if (file, finding_index) not in seen:
@@ -358,6 +576,7 @@ class CallGraph:
                 continue
             for call in calls:
                 self._enqueue(file, call, chain, visited, queue, own_body)
+        self._settle_doubts(result, regions, skipped)
         return result
 
     def reach(

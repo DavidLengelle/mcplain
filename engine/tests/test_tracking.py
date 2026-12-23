@@ -109,20 +109,20 @@ def test_python_dispatch_table_gives_each_tool_its_handler(tmp_path: Path, call:
 
 
 @pytest.mark.parametrize(
-    ("call", "gap"),
+    ("call", "gaps"),
     [
-        ("return self_made[name](arguments)", TrackingGap.DICT_CALL),
-        ("return getattr(module, 'handle_' + name)(arguments)", TrackingGap.DYNAMIC_ATTRIBUTE),
-        ("return globals()[name](arguments)", TrackingGap.DYNAMIC_ATTRIBUTE),
-        ("handler = registry.get(name)\n        return handler(arguments)", TrackingGap.DICT_CALL),
+        ("return self_made[name](arguments)", [TrackingGap.DICT_CALL]),
+        ("return getattr(module, 'handle_' + name)(arguments)", [TrackingGap.DYNAMIC_ATTRIBUTE]),
+        ("return globals()[name](arguments)", [TrackingGap.DYNAMIC_ATTRIBUTE]),
+        ("handler = registry.get(name)\n        return handler(arguments)", [TrackingGap.DICT_CALL, TrackingGap.UNRESOLVED_CALL]),
     ],
 )
-def test_python_unresolved_dispatch_is_a_gap(tmp_path: Path, call: str, gap: TrackingGap) -> None:
+def test_python_unresolved_dispatch_is_a_gap(tmp_path: Path, call: str, gaps: list[TrackingGap]) -> None:
     """A call through an unknown dict, getattr or globals() makes the tracking incomplete"""
 
     analysis = python(tmp_path, LOW_LEVEL_TABLE.replace("{call}", call))
     assert tool(analysis, "echo").findings == []
-    assert tool(analysis, "echo").gaps == [gap]
+    assert tool(analysis, "echo").gaps == gaps
 
 
 def test_python_method_of_unknown_object_is_a_gap(tmp_path: Path) -> None:

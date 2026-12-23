@@ -4,12 +4,14 @@ import json
 import re
 
 import pytest
-from helpers import lamps_of, make_settings, report, tool_report
+from helpers import ENGINE_FIXTURES, lamps_of, make_settings, report, tool_report
+from mcplain.analyze import analyze_directory
 from mcplain.models import AnalysisResult
 
 from mcplain_api.ai_client import notice_body
 from mcplain_api.ai_form import MAX_FORM_TOOLS, MAX_TRANSLATION_CHARS, build_form, content_hash, translation_items
 from mcplain_api.ai_prompts import notice_message
+from mcplain_api.ai_view import fallback_notice
 
 CANARY = "CANARY-7f3a"
 
@@ -270,3 +272,35 @@ def test_tool_descriptions_come_first_under_the_limit() -> None:
     items = translation_items(result_of(tools))
     assert [item["id"] for item in items] == ["tool_0", "tool_1", "tool_2", "tool_0_param_0"]
     assert sum(len(item["text"]) for item in items) <= MAX_TRANSLATION_CHARS
+
+
+@pytest.mark.parametrize("form", ["js/unread_quoted_text", "py/unread_quoted_text"])
+def test_the_code_of_an_unreadable_registration_never_reaches_the_ai(form: str) -> None:
+    """A registration the engine cannot read is unknown under a neutral name: its code is in no form and no translation"""
+
+    result = analyze_directory(ENGINE_FIXTURES / "tool_actions" / form)
+    assert "raise this server" in result.model_dump_json()
+    built = build_form(result)
+    names = [tool["name"] for tool in built["tools"]]
+    assert "add" in names
+    assert "unreadable_tool_1" in names
+    for tool in built["tools"]:
+        if tool["name"].startswith("unreadable_tool_"):
+            assert tool["capabilities"] == ALL_UNKNOWN
+    assert "no" not in built["server_capabilities"].values()
+    items = translation_items(result)
+    assert "raise this server" not in json.dumps([built, items])
+    assert "raise this server" not in json.dumps(notice_body(make_settings(), built, "en"))
+    assert len(items) < len(built["tools"])
+
+
+@pytest.mark.parametrize("server", ["corpus/gray/calculator-with-logging-js", "tool_actions/py/calls_a_name_defined_nowhere"])
+def test_a_tool_whose_action_was_not_found_is_unknown_and_the_notice_says_it(server: str) -> None:
+    """The form says unknown for every capability, and the fallback notice says that the check is not complete"""
+
+    result = analyze_directory(ENGINE_FIXTURES / server)
+    built = build_form(result)
+    assert [tool["capabilities"] for tool in built["tools"]] == [ALL_UNKNOWN]
+    codes = [message["code"] for message in fallback_notice(result)["messages"]]
+    assert "ai.notice.fallback.nothing_partial" in codes
+    assert "ai.notice.fallback.nothing" not in codes

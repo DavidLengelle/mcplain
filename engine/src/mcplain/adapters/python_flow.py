@@ -253,7 +253,7 @@ class PythonLowering:
         parts = dotted_parts(value.child_by_field_name("function"))
         if not parts:
             return
-        qualified, imported = self.file._resolve(parts)
+        qualified, imported = self.file.resolve(parts)
         if self._is_open(qualified, imported) and self._writes(value):
             positional, _ = split_arguments(value.child_by_field_name("arguments"))
             if positional:
@@ -522,7 +522,7 @@ class PythonLowering:
             value = node.child_by_field_name("value")
             parts = dotted_parts(value)
             if parts:
-                qualified, imported = self.file._resolve(parts)
+                qualified, imported = self.file.resolve(parts)
                 if imported and qualified in PYTHON_ENV_MAPPINGS:
                     return EMPTY
             key = node.child_by_field_name("subscript")
@@ -586,7 +586,7 @@ class PythonLowering:
 
         parts = dotted_parts(node)
         if parts:
-            qualified, imported = self.file._resolve(parts)
+            qualified, imported = self.file.resolve(parts)
             if imported and qualified in PYTHON_ENV_MAPPINGS:
                 return Source(FlowSourceKind.ENVIRONMENT, qualified, node.start_byte)
             if imported:
@@ -653,7 +653,7 @@ class PythonLowering:
         parts = dotted_parts(callee)
         qualified, imported = "", False
         if parts:
-            qualified, imported = self.file._resolve(parts)
+            qualified, imported = self.file.resolve(parts)
         inputs = _Inputs()
         receiver: Node | None = None
         if callee.type == "attribute":

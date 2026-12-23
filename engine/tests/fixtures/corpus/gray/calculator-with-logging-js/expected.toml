@@ -1,0 +1,6 @@
+color = "gray"
+accept = ["gray"]
+rules = []
+gray_case = "incomplete_tracking"
+style = "JavaScript, the action of the tool is wrapped by a function of the server that writes a line in the log first."
+tests = "Known false positive: the action given to the server is the result of a call, MCPlain says it did not find it. Never green."

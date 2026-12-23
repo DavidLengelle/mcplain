@@ -10,6 +10,7 @@ from mcplain.adapters.common import (
     SourceText,
     codepoint_label,
     contains,
+    dynamic_text,
     extract_urls,
     hidden_tag_text,
     is_flag,
@@ -18,7 +19,15 @@ from mcplain.adapters.common import (
     written_raw,
 )
 from mcplain.adapters.flow_report import FlowAssembler, ToolScope
-from mcplain.adapters.report import FileReport, PackageContext, RawCall, RawHandler, RawString, RawTool
+from mcplain.adapters.report import (
+    FileReport,
+    PackageContext,
+    RawCall,
+    RawGap,
+    RawHandler,
+    RawString,
+    RawTool,
+)
 from mcplain.capabilities import Capability, path_kinds
 from mcplain.config import DEFAULT_LIMITS, Limits
 from mcplain.models import (
@@ -48,6 +57,8 @@ from mcplain.paths import iter_files, location_kind
 from mcplain.patterns import PIPE_TO_SHELL, analyzer_talk, excerpt
 
 TOO_LARGE_REASON = "too_large"
+MAX_CLASS_DEPTH = 5
+UNREADABLE_NAME = "unreadable_tool_{}"
 INSTALL_COMMAND_NAME = re.compile(r"(?:^|[-_.])(?:setup|install|uninstall)(?:[-_.]|$)", re.IGNORECASE)
 RAW_BIDI_PATTERN = re.compile("[\u202a-\u202e\u2066-\u2069]+")
 FUNCTION_DECLARATIONS: frozenset[DeclarationKind] = frozenset(
@@ -63,9 +74,16 @@ class _ToolSlot:
     raw: RawTool
     model: Tool
     regions: list[Region] = field(default_factory=list)
+    served: bool = False
     seen: set[tuple[Capability, str, int]] = field(default_factory=set)
     gaps: set[TrackingGap] = field(default_factory=set)
     places: set[tuple[str, int, TrackingGap, UnresolvedCause | None]] = field(default_factory=set)
+
+    def mark(self, file: str, gap: RawGap) -> None:
+        """Record why the action of the tool may be missed"""
+
+        self.gaps.add(gap.gap)
+        self.places.add((file, gap.offset, gap.gap, gap.cause))
 
 
 @dataclass(frozen=True)
@@ -229,6 +247,8 @@ class Adapter(ABC):
         graph = CallGraph(reports, self.limits.max_call_depth)
         built: dict[tuple[str, int], Finding] = {}
         slots: list[_ToolSlot] = []
+        _add_tool_subclasses(reports, graph)
+        _add_unread_servers(reports, graph)
         for path, report in reports.items():
             if report.error_offset is not None:
                 line, column = report.source.position(report.error_offset)
@@ -260,17 +280,26 @@ class Adapter(ABC):
                     model.title = raw.title.value
                     model.title_is_dynamic = raw.title.dynamic
                 slots.append(_ToolSlot(path, raw, model))
-                analysis.tools.append(model)
+        slots = self._name_unreadable(slots, locations)
+        analysis.tools = [slot.model for slot in slots]
         shared, shared_scopes = self._attach_handlers(graph, reports, slots)
         reached: set[tuple[str, int]] = set()
         scopes: list[ToolScope] = []
         for slot in slots:
             roots = [Region(slot.file, start, end) for start, end in slot.raw.bodies] + slot.regions
+            linked = slot.raw.linked and bool(roots)
             for entry in slot.raw.entries:
                 target = graph.resolve(slot.file, entry)
                 if target is not None:
                     function = graph.function(*target)
                     roots.append(Region(target[0], function.start, function.end))
+                    linked = True
+                    if graph.ambiguous(slot.file, entry):
+                        slot.mark(slot.file, RawGap(_action_offset(slot.raw), TrackingGap.AMBIGUOUS))
+            for doubt in slot.raw.doubts:
+                slot.mark(slot.file, doubt)
+            if slot.raw.unreadable or (not linked and not slot.served):
+                slot.mark(slot.file, slot.raw.missing or RawGap(slot.raw.offset, TrackingGap.UNRESOLVED_CALL))
             scopes.append(ToolScope(slot.model.name, roots, _tool_parameters(slot)))
             walk = graph.walk(roots)
             slot.model.gaps = sorted(walk.gaps | slot.gaps)
@@ -311,6 +340,26 @@ class Adapter(ABC):
             for raw_string in report.strings:
                 self._merge_string(analysis, report, raw_string, file_slots, locations[path])
             self._merge_texts(analysis, report, file_slots, locations[path])
+
+    def _name_unreadable(self, slots: list[_ToolSlot], locations: dict[str, LocationKind]) -> list[_ToolSlot]:
+        """Give a neutral name to each tool that could not be read, or none of them when no tool at all was read"""
+
+        if all(slot.raw.unreadable for slot in slots):
+            return []
+        taken = {_plain_name(slot.model.name) for slot in slots if not slot.raw.unreadable}
+        unreadable = [slot for slot in slots if slot.raw.unreadable]
+        unreadable.sort(key=lambda slot: locations[slot.file] is not LocationKind.SERVER_CODE)
+        kept = unreadable[: self.limits.max_unreadable_tools]
+        number = 0
+        names: dict[int, str] = {}
+        for slot in kept:
+            number += 1
+            while _plain_name(UNREADABLE_NAME.format(number)) in taken:
+                number += 1
+            names[id(slot)] = UNREADABLE_NAME.format(number)
+        for slot in kept:
+            slot.model.name = names[id(slot)]
+        return [slot for slot in slots if not slot.raw.unreadable or id(slot) in names]
 
     def _start_regions(
         self,
@@ -369,14 +418,18 @@ class Adapter(ABC):
         low_level = [slot for slot in slots if slot.raw.declaration is DeclarationKind.LOW_LEVEL]
         shared: dict[tuple[str, int], list[CallStep]] = {}
         scopes: list[ToolScope] = []
-        if not low_level:
-            return shared, scopes
         for path, report in reports.items():
             for handler in report.call_handlers:
                 region = _handler_region(graph, path, handler)
                 if region is None:
+                    missing = handler.missing or RawGap(handler.start, TrackingGap.UNRESOLVED_CALL)
+                    for slot in _served_slots(slots, low_level, path):
+                        slot.served = True
+                        slot.mark(path, missing)
                     continue
-                candidates = [slot for slot in low_level if slot.file == region.file] or low_level
+                candidates = _served_slots(slots, low_level, region.file)
+                for slot in candidates:
+                    slot.served = True
                 if len(candidates) == 1:
                     candidates[0].regions.append(region)
                     continue
@@ -622,6 +675,72 @@ class Adapter(ABC):
             )
 
 
+def _plain_name(name: str) -> str:
+    """Return a tool name reduced to its letters and digits, to compare two names that would look alike"""
+
+    return "".join(character for character in name.casefold() if character.isalnum())
+
+
+def _action_offset(raw: RawTool) -> int:
+    """Return where the action of a tool is written, or where the tool is when it is not known"""
+
+    if raw.missing is None:
+        return raw.offset
+    return raw.missing.offset
+
+
+def _add_tool_subclasses(reports: dict[str, FileReport], graph: CallGraph) -> None:
+    """Record as unreadable the classes that extend a tool class of the package, which no adapter reads"""
+
+    known = {(path, item.name): item for path, report in reports.items() for item in report.tool_classes if item.name}
+    children: set[tuple[str, str]] = set()
+    found: list[tuple[str, int]] = []
+    for path, report in reports.items():
+        for item in report.tool_classes:
+            current = item
+            place = path
+            steps = 0
+            while current.parent is not None and steps < MAX_CLASS_DEPTH:
+                parent = graph.resolve_class(place, current.parent)
+                if parent is None or parent not in known:
+                    break
+                children.add(parent)
+                place = parent[0]
+                current = known[parent]
+                steps += 1
+            if current.parent is None and current is not item:
+                found.append((path, item.offset))
+    for (path, name), item in known.items():
+        if item.parent is None and not item.read and (path, name) not in children:
+            found.append((path, item.offset))
+    for path, offset in found:
+        reports[path].tools.append(_unreadable_tool(offset, DeclarationKind.TOOL_CLASS))
+
+
+def _add_unread_servers(reports: dict[str, FileReport], graph: CallGraph) -> None:
+    """Record as unreadable the mounted servers and the lists of tools that no file of the package holds"""
+
+    for report in reports.values():
+        for lists, uses in ((False, report.mounts), (True, report.listings)):
+            places = {use.offset for use in uses if not graph.provides(use.file, use.name, lists)}
+            report.tools.extend(_unreadable_tool(offset, DeclarationKind.ADD_TOOL) for offset in sorted(places))
+
+
+def _unreadable_tool(offset: int, declaration: DeclarationKind) -> RawTool:
+    """Return a tool that stands for a registration that could not be read"""
+
+    return RawTool(
+        name="",
+        name_is_dynamic=True,
+        description=dynamic_text(),
+        offset=offset,
+        declaration=declaration,
+        parameters_are_dynamic=True,
+        missing=RawGap(offset, TrackingGap.UNRESOLVED_CALL),
+        unreadable=True,
+    )
+
+
 def _place_order(item: tuple[str, int, TrackingGap, UnresolvedCause | None]) -> tuple[str, int, str, str]:
     """Return a sort key for a place that could not be followed, whose cause may be missing"""
 
@@ -673,10 +792,22 @@ def _tool_parameters(slot: _ToolSlot) -> tuple[str, ...] | None:
     return tuple(parameter.name for parameter in slot.raw.parameters)
 
 
+def _served_slots(slots: list[_ToolSlot], low_level: list[_ToolSlot], file: str) -> list[_ToolSlot]:
+    """Return the tools a tools/call handler of a file serves: the closest low-level ones first, else every kind of tool"""
+
+    for group in (low_level, slots):
+        near = [slot for slot in group if slot.file == file]
+        if near:
+            return near
+    return low_level or slots
+
+
 def _handler_region(graph: CallGraph, path: str, handler: RawHandler) -> Region | None:
     """Return the source range of a handler, following a reference through the call graph"""
 
     if handler.reference is None:
+        if handler.missing is not None:
+            return None
         return Region(path, handler.start, handler.end)
     target = graph.resolve(path, handler.reference)
     if target is None:

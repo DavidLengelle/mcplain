@@ -58,7 +58,10 @@ def render_green_conditions(t: Translator) -> list[str]:
     python = ", ".join(f"`{name}`" for name in sorted(PYTHON_NETWORK_LIBRARIES))
     javascript = ", ".join(f"`{name}`" for name in sorted(JAVASCRIPT_NETWORK_LIBRARIES))
     lines = ["", f"## {t('catalog.green.title')}", "", t("catalog.green.intro"), ""]
-    lines.extend(f"{number}. {t(f'catalog.green.{key}')}" for number, key in enumerate(GREEN_CONDITIONS, start=1))
+    for number, key in enumerate(GREEN_CONDITIONS, start=1):
+        lines.append(f"{number}. {t(f'catalog.green.{key}')}")
+        if key == "followed":
+            lines.append(f"   {t('catalog.green.false_positive')}")
     lines.extend(["", t("catalog.green.libraries", python=python, javascript=javascript), ""])
     lines.append(t("catalog.green.exceptions"))
     lines.append("")

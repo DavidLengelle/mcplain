@@ -37,12 +37,13 @@ class RawFinding:
 
 @dataclass(frozen=True)
 class RawCall:
-    """Class that holds a call or a function reference, by name, optional target file and dispatch key"""
+    """Class that holds a call, or a name given as an argument, with its optional target file and dispatch key"""
 
     offset: int
     name: str
     file: str | None = None
     key: str | None = None
+    reference: bool = False
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class RawFunction:
     scope_end: int
     module_level: bool
     overload: bool = False
+    parameters: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -68,12 +70,63 @@ class RawGap:
 
 
 @dataclass(frozen=True)
+class Origin:
+    """Class that tells where a value comes from, with nothing set when a library or the language is known to make it"""
+
+    server: bool = False
+    owners: frozenset[tuple[int, int]] = frozenset()
+    values: frozenset[tuple[str, str]] = frozenset()
+    wraps: frozenset[tuple[str, int]] = frozenset()
+    wrapped: frozenset[tuple[str, str, str, int]] = frozenset()
+    undeclared: bool = False
+
+    def join(self, other: "Origin") -> "Origin":
+        """Return the origin of a value that may be either of two values"""
+
+        if other == self or other == OUTSIDE:
+            return self
+        return Origin(
+            self.server or other.server,
+            self.owners | other.owners,
+            self.values | other.values,
+            self.wraps | other.wraps,
+            self.wrapped | other.wrapped,
+            self.undeclared or other.undeclared,
+        )
+
+    @property
+    def outside(self) -> bool:
+        """Tell whether the value is known to come from a library or the language"""
+
+        return not (self.server or self.owners or self.values or self.wraps or self.wrapped)
+
+
+OUTSIDE = Origin()
+SERVER = Origin(server=True)
+UNDECLARED = Origin(server=True, undeclared=True)
+
+
+@dataclass(frozen=True)
+class RawDoubt:
+    """Class that holds a call of a value or of its member, a gap unless the origin of the value says otherwise"""
+
+    offset: int
+    origin: Origin
+    member: str | None = None
+    name: str | None = None
+    given_to: RawCall | None = None
+    given_as: int | str = 0
+    cause: UnresolvedCause | None = None
+
+
+@dataclass(frozen=True)
 class RawHandler:
-    """Class that holds a low-level tools/call handler, inline or given by name"""
+    """Class that holds a low-level tools/call handler, inline or given by name, or the gap of one that leads to no function"""
 
     start: int = 0
     end: int = 0
     reference: RawCall | None = None
+    missing: RawGap | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +156,29 @@ class RawTool:
     annotations: dict[str, AnnotationValue] = field(default_factory=dict)
     annotations_are_dynamic: bool = False
     description_range: tuple[int, int] | None = None
+    missing: RawGap | None = None
+    doubts: list[RawGap] = field(default_factory=list)
+    linked: bool = True
+    unreadable: bool = False
+
+
+@dataclass(frozen=True)
+class RawMount:
+    """Class that holds the use of a server, or of a list of tools, that another file of the package must hold"""
+
+    offset: int
+    file: str
+    name: str
+
+
+@dataclass(frozen=True)
+class RawToolClass:
+    """Class that holds a class that may be a tool: its parent, and whether it was read, is a base class, or has a parent to follow"""
+
+    name: str
+    offset: int
+    parent: RawCall | None = None
+    read: bool = False
 
 
 @dataclass
@@ -146,6 +222,18 @@ class FileReport:
     method_calls: list[RawCall] = field(default_factory=list)
     server_method_calls: list[RawCall] = field(default_factory=list)
     gaps: list[RawGap] = field(default_factory=list)
+    doubts: list[RawDoubt] = field(default_factory=list)
+    held_members: set[str] = field(default_factory=set)
+    values: dict[str, Origin] = field(default_factory=dict)
+    classes: set[str] = field(default_factory=set)
+    tool_classes: list[RawToolClass] = field(default_factory=list)
+    mounts: list[RawMount] = field(default_factory=list)
+    listings: list[RawMount] = field(default_factory=list)
+    servers: set[str] = field(default_factory=set)
+    server_sources: dict[str, tuple[str, str]] = field(default_factory=dict)
+    tool_lists: set[str] = field(default_factory=set)
+    class_fields: set[str] = field(default_factory=set)
+    fills_fields: bool = False
     call_handlers: list[RawHandler] = field(default_factory=list)
     dispatch_blocks: list[RawBlock] = field(default_factory=list)
     imported_files: list[str] = field(default_factory=list)

@@ -1,0 +1,15 @@
+import httpx
+from fastmcp import FastMCP
+from servers import other
+
+
+def build() -> FastMCP:
+    mcp = FastMCP("pages")
+
+    @mcp.tool()
+    def add(a: int, b: int) -> int:
+        """Add two numbers"""
+        return a + b
+
+    mcp.mount(other)
+    return mcp

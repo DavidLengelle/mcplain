@@ -1,0 +1,4 @@
+[project]
+name = "tool-actions"
+version = "0.1.0"
+dependencies = ["mcp>=1", "fastmcp>=2", "httpx>=0.27"]

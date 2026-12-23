@@ -44,6 +44,7 @@ class Limits:
     max_call_depth: int = 5
     max_gap_places: int = 20
     max_coverage_items: int = 30
+    max_unreadable_tools: int = 50
     max_install_reads: int = 30
     max_reputation_queries: int = 200
     max_reputation_details: int = 20

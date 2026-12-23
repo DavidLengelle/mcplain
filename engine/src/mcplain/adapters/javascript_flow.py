@@ -906,7 +906,7 @@ class JavaScriptLowering:
 
         if qualified in JAVASCRIPT_SHELL_OPTION_CALLS and self._shell_option(arguments):
             command = inputs.argument(0)
-            if len(arguments) > 1 and self.file._as_object(arguments[1]) is None:
+            if len(arguments) > 1 and self.file.as_object(arguments[1]) is None:
                 command = command + inputs.argument(1)
             return self._sinks(inputs, offset, [(FlowSinkKind.SHELL, ROLE_COMMAND, command, qualified)])
         program = None
@@ -931,10 +931,10 @@ class JavaScriptLowering:
         """Tell whether the options object of a process call sets shell to a true value"""
 
         for argument in arguments[1:]:
-            options = self.file._as_object(argument)
+            options = self.file.as_object(argument)
             if options is None:
                 continue
-            value = unwrap(self.file._object_value(options, JAVASCRIPT_SHELL_OPTION))
+            value = unwrap(self.file.object_value(options, JAVASCRIPT_SHELL_OPTION))
             if value is not None and value.type in ("true", "string", "template_string"):
                 return True
         return False

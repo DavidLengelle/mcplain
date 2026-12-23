@@ -3,6 +3,7 @@
 import posixpath
 import re
 import shlex
+from dataclasses import replace
 from pathlib import Path
 
 import tree_sitter_javascript
@@ -11,6 +12,7 @@ from tree_sitter import Language, Node, Parser
 
 from mcplain.adapters.base import Adapter
 from mcplain.adapters.bundles import MODULE_WRAPPERS, library_regions
+from mcplain.adapters.callgraph import COMMON_METHOD_NAMES
 from mcplain.adapters.common import (
     ANNOTATION_KEYS,
     BOOLEAN_NODES,
@@ -34,13 +36,16 @@ from mcplain.adapters.common import (
     text_from_pieces,
 )
 from mcplain.adapters.javascript_flow import JavaScriptLowering
-from mcplain.adapters.javascript_syntax import WRAPPER_TYPES, call_arguments, property_name, unwrap
+from mcplain.adapters.javascript_origin import JavaScriptOrigins, parameter_labels
+from mcplain.adapters.javascript_syntax import WRAPPER_TYPES, call_arguments, class_name, method_name, property_name, unwrap
+from mcplain.adapters.javascript_tools import JavaScriptRegistrations
 from mcplain.adapters.report import (
     FileReport,
     PackageContext,
     RawBlock,
     RawCall,
     RawCopy,
+    RawDoubt,
     RawFinding,
     RawFunction,
     RawGap,
@@ -48,6 +53,7 @@ from mcplain.adapters.report import (
     RawNetworkImport,
     RawString,
     RawTool,
+    RawToolClass,
     table_gap,
 )
 from mcplain.capabilities import (
@@ -145,6 +151,9 @@ NODE_TYPES: tuple[str, ...] = (
     "export_statement",
     "comment",
     "pair",
+    "for_in_statement",
+    "catch_clause",
+    "decorator",
 )
 TYPESCRIPT_NODE_TYPES: tuple[str, ...] = (*NODE_TYPES, "enum_declaration")
 SIMPLE_ESCAPES: dict[str, str] = {
@@ -172,6 +181,7 @@ DECLARATION_TYPES: frozenset[str] = frozenset({"lexical_declaration", "variable_
 FIELD_TYPES: frozenset[str] = frozenset({"field_definition", "public_field_definition"})
 NAME_REFERENCE_PATTERN = re.compile(r"name\b", re.IGNORECASE)
 TOOL_CLASS_PATTERN = re.compile(r"\bextends\s+[\w.]*MCPTool\b")
+TOOL_CLASS_NAME = "MCPTool"
 LIST_TOOLS_SCHEMAS: tuple[str, ...] = ("ListToolsRequestSchema",)
 CALL_TOOL_SCHEMAS: tuple[str, ...] = ("CallToolRequestSchema",)
 LIST_TOOLS_METHOD = "tools/list"
@@ -215,6 +225,15 @@ ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 IMMEDIATE_CALLBACK_METHODS: frozenset[str] = frozenset(
     {"map", "forEach", "filter", "reduce", "some", "every", "find", "flatMap", "then", "catch", "finally"}
 )
+CALLING_FUNCTIONS: frozenset[str] = IMMEDIATE_CALLBACK_METHODS | {
+    "callbackify",
+    "nextTick",
+    "promisify",
+    "queueMicrotask",
+    "setImmediate",
+    "setInterval",
+    "setTimeout",
+}
 PROMISE_CONSTRUCTOR = "Promise"
 JSON_SUFFIX = ".json"
 JSON_REQUIRE = "require(.json)"
@@ -405,20 +424,6 @@ def resolve_package_file(target: str, files: frozenset[str]) -> str | None:
     return None
 
 
-def class_name(definition: Node) -> str | None:
-    """Return the name of a class declaration or of the variable holding a class expression"""
-
-    name = definition.child_by_field_name("name")
-    if name is not None:
-        return node_text(name)
-    parent = definition.parent
-    if parent is not None and parent.type == "variable_declarator":
-        variable = parent.child_by_field_name("name")
-        if variable is not None:
-            return node_text(variable)
-    return None
-
-
 def enclosing_class(node: Node) -> str | None:
     """Return the name of the class around a node"""
 
@@ -581,6 +586,10 @@ class _JavaScriptFile:
         self.instances: list[tuple[str, int, int, tuple[str, str | None]]] = []
         self.lookups: list[tuple[str, int, int, Node]] = []
         self.objects: list[tuple[str, int, int, Node]] = []
+        self.actions: set[tuple[int, int]] = set()
+        self.tool_actions: list[tuple[RawTool, Node]] = []
+        self.handler_nodes: list[Node] = []
+        self.origins: JavaScriptOrigins
 
     def run(self) -> FileReport:
         """Run every analysis step and return the file report"""
@@ -588,10 +597,15 @@ class _JavaScriptFile:
         self._index_imports()
         self._index_definitions()
         self._index_functions()
+        self._index_dispatch()
+        self.origins = JavaScriptOrigins(self)
         self._find_tools()
         self._find_capabilities()
         self._find_network_imports()
         self._find_calls()
+        self._settle_actions()
+        self._find_held_members()
+        self.report.values = self.origins.exports()
         self._find_strings()
         self._find_comments_and_copies()
         self.report.library_regions = library_regions(self.report.source, self.report.comments)
@@ -695,7 +709,7 @@ class _JavaScriptFile:
             return None
         return self._decode_string(arguments[0]).value
 
-    def _required_internal(self, value: Node | None) -> tuple[str, str | None] | None:
+    def required_internal(self, value: Node | None) -> tuple[str, str | None] | None:
         """Return the package file and member loaded by require("./x") or await import("./x")"""
 
         node = unwrap(value)
@@ -803,7 +817,7 @@ class _JavaScriptFile:
             value = declarator.child_by_field_name("value")
             if name is None or value is None:
                 continue
-            internal = self._required_internal(value)
+            internal = self.required_internal(value)
             if internal is not None:
                 self._note_file(internal[0])
                 self._bind_internal_pattern(name, internal)
@@ -929,6 +943,10 @@ class _JavaScriptFile:
             if owner is not None:
                 self.class_names.add(owner)
                 self._add_function(node, f"{owner}.{name}")
+        for definition in self.nodes["class_declaration"] + self.nodes["class"]:
+            label = class_name(definition)
+            if label is not None:
+                self.report.classes.add(label)
         for node in self.nodes["arrow_function"] + self.nodes["function_expression"] + self.nodes["generator_function"]:
             name = self._assigned_name(node)
             if name is not None:
@@ -1012,7 +1030,10 @@ class _JavaScriptFile:
                 break
             current = current.parent
         self.function_names.add(name)
-        self.report.functions.append(RawFunction(name, node.start_byte, node.end_byte, scope_start, scope_end, module_level))
+        labels = parameter_labels(node)
+        self.report.functions.append(
+            RawFunction(name, node.start_byte, node.end_byte, scope_start, scope_end, module_level, parameters=labels)
+        )
 
     def call_target(self, node: Node | None, offset: int) -> RawCall | None:
         """Turn a called or referenced expression into a call graph edge"""
@@ -1050,7 +1071,7 @@ class _JavaScriptFile:
         if target.type == "identifier" and node_text(target) in self.class_names:
             return RawCall(offset, f"{node_text(target)}.{member}")
         if target.type == "call_expression":
-            internal = self._required_internal(target)
+            internal = self.required_internal(target)
             if internal is not None and internal[1] is None:
                 return RawCall(offset, member, internal[0])
         return None
@@ -1248,15 +1269,17 @@ class _JavaScriptFile:
     def _find_calls(self) -> None:
         """Record calls, side-effect loads and function references passed as arguments"""
 
-        self._index_dispatch()
         for call in self.nodes["call_expression"] + self.nodes["new_expression"]:
             callee = call.child_by_field_name("function") or call.child_by_field_name("constructor")
             if call.type == "call_expression" and self._dynamic_call(call, callee):
                 target = None
             else:
                 target = self.call_target(callee, call.start_byte)
-                if target is None and call.type == "call_expression" and not self._unresolved_call(callee, call.start_byte):
+                if target is not None:
+                    self._shadowed_call(callee, call.start_byte)
+                elif call.type == "call_expression" and not self._unresolved_call(callee, call.start_byte):
                     self._method_call(callee, call.start_byte)
+                    self._doubtful_call(callee, call.start_byte)
             if target is not None:
                 self.report.calls.append(target)
             specifier = self._loader_specifier(call)
@@ -1264,16 +1287,95 @@ class _JavaScriptFile:
                 file = self.internal_file(specifier)
                 if file is not None:
                     self._note_file(file)
-            for argument in call_arguments(call):
+            for position, argument in enumerate(call_arguments(call)):
                 current = unwrap(argument)
                 if current is not None and current.type in REFERENCE_TYPES:
                     reference = self.call_target(current, current.start_byte)
                     if reference is not None:
-                        self.report.calls.append(reference)
+                        self.report.calls.append(replace(reference, reference=True))
                     elif current.type == "identifier":
                         cause = self._bound_cause(current, current.start_byte)
                         if cause in FUNCTION_CAUSES:
                             self._unresolved(current.start_byte, cause)
+                        else:
+                            self._doubtful_argument(current, position, callee, target)
+
+    def _shadowed_call(self, callee: Node | None, offset: int) -> None:
+        """Record a followed call whose name is also a parameter or another value where it is used"""
+
+        current = unwrap(callee)
+        if current is None or current.type != "identifier" or not self.origins.rebound(current):
+            return
+        origin = self.origins.of(current)
+        if origin.server or origin.wraps or origin.values:
+            self.report.gaps.append(RawGap(offset, TrackingGap.AMBIGUOUS))
+        elif origin.owners:
+            self.report.doubts.append(RawDoubt(offset, origin, name=node_text(current)))
+
+    def _doubtful_call(self, callee: Node | None, offset: int) -> None:
+        """Record a call of a value, or of a member of a value, that is not known to come from a library or the language"""
+
+        current = unwrap(callee)
+        if current is None or current.type in FUNCTION_TYPES:
+            return
+        member = None
+        origin = None
+        if current.type == "member_expression":
+            member = property_name(current.child_by_field_name("property"))
+            target = current.child_by_field_name("object")
+            if member is None or target is None:
+                return
+            origin = self.origins.part(target, member)
+            if origin is not None or member in INDIRECT_CALL_METHODS:
+                member = None
+            if origin is None:
+                origin = self.origins.of(target)
+        else:
+            origin = self.origins.of(current)
+        if not origin.outside:
+            self.report.doubts.append(RawDoubt(offset, origin, member, node_text(current)))
+
+    def _doubtful_argument(self, argument: Node, position: int, callee: Node | None, target: RawCall | None) -> None:
+        """Record a value given to a package function, or to something that calls what it receives, like map or setTimeout"""
+
+        name = node_text(argument)
+        if target is None:
+            method = method_name(callee)
+            current = unwrap(callee)
+            if current is not None and current.type == "identifier":
+                method = node_text(current)
+            if position > 0 or method not in CALLING_FUNCTIONS:
+                return
+            origin = self.origins.of(argument)
+            if not origin.outside:
+                self.report.doubts.append(RawDoubt(argument.start_byte, origin, name=name))
+            return
+        origin = self.origins.of(argument)
+        if not origin.outside:
+            self.report.doubts.append(RawDoubt(argument.start_byte, origin, name=name, given_to=target, given_as=position))
+
+    def _find_held_members(self) -> None:
+        """Remember the names under which an object holds code of the server, so that a call of one is never silent"""
+
+        held: list[tuple[str | None, Node | None]] = []
+        for pair in self.nodes["pair"]:
+            held.append((property_name(pair.child_by_field_name("key")), pair.child_by_field_name("value")))
+        for literal in self.nodes["object"]:
+            for child in literal.named_children:
+                if child.type == "shorthand_property_identifier":
+                    held.append((node_text(child), child))
+                elif child.type == "method_definition":
+                    held.append((property_name(child.child_by_field_name("name")), child))
+        for assignment in self.nodes["assignment_expression"]:
+            left = assignment.child_by_field_name("left")
+            if left is not None and left.type == "member_expression":
+                held.append((property_name(left.child_by_field_name("property")), assignment.child_by_field_name("right")))
+        for name, value in held:
+            if name is None or name in self.report.held_members:
+                continue
+            certain = not self.origins.carried(value).outside
+            if certain or (name not in COMMON_METHOD_NAMES and self.origins.gives_function(value)):
+                self.report.held_members.add(name)
 
     def _unresolved(self, offset: int, cause: UnresolvedCause | None) -> bool:
         """Record a call that may reach package code but that the call graph cannot resolve"""
@@ -1404,14 +1506,84 @@ class _JavaScriptFile:
         """Return the body range of an inline handler, or a graph edge for a handler given by name"""
 
         handler_range = self._function_range(node)
-        if handler_range is not None:
-            return [handler_range], []
         current = unwrap(node)
+        if handler_range is not None:
+            ranges = [handler_range]
+            if current is not None and current.type == "identifier":
+                visible = [(item.start_byte, item.end_byte) for item in self.origins.visible_functions(current)]
+                ranges.extend(item for item in visible if item != handler_range)
+            return ranges, []
         if current is not None and current.type in REFERENCE_TYPES:
             entry = self.call_target(current, current.start_byte)
             if entry is not None:
                 return [], [entry]
         return [], []
+
+    def link_action(self, tool: RawTool, node: Node | None) -> None:
+        """Give a tool the action written for it, and note a name that several functions or values carry"""
+
+        if node is None:
+            return
+        bodies, entries = self._handler(node)
+        tool.bodies.extend(bodies)
+        tool.entries.extend(entries)
+        self.actions.update(bodies)
+        self.tool_actions.append((tool, node))
+        if self._shared_name(node, bodies):
+            tool.doubts.append(RawGap(node.start_byte, TrackingGap.AMBIGUOUS))
+
+    def _shared_name(self, node: Node, bodies: list[tuple[int, int]]) -> bool:
+        """Tell whether the name of an action is carried by several functions, or also by a parameter or another value"""
+
+        current = unwrap(node)
+        if current is None or current.type != "identifier":
+            return False
+        if len(bodies) > 1:
+            return True
+        followed = bool(bodies) or self.call_target(current, current.start_byte) is not None
+        return followed and self.origins.rebound(current)
+
+    def _settle_actions(self) -> None:
+        """Note why each action may lead to no function, and record the low-level tools/call handlers"""
+
+        for tool, node in self.tool_actions:
+            tool.missing = self._action_gap(node)
+        for node in self.handler_nodes:
+            bodies, entries = self._handler(node)
+            start = node.start_byte
+            missing = self._action_gap(node)
+            for body in bodies:
+                self.report.call_handlers.append(RawHandler(*body))
+            for entry in entries:
+                self.report.call_handlers.append(RawHandler(start, start, entry, missing))
+            if self._shared_name(node, bodies):
+                missing = RawGap(start, TrackingGap.AMBIGUOUS)
+                self.report.call_handlers.append(RawHandler(start, start, missing=missing))
+            elif not bodies and not entries:
+                self.report.call_handlers.append(RawHandler(start, start, missing=missing))
+
+    def _action_gap(self, node: Node) -> RawGap:
+        """Return the gap of an action given in a way that leads to no function, with its cause when it is known"""
+
+        current = unwrap(node)
+        if current is None:
+            return RawGap(node.start_byte, TrackingGap.UNRESOLVED_CALL)
+        offset = current.start_byte
+        cause = self._value_cause(current, offset, 0)
+        if cause is None and current.type == "subscript_expression":
+            container = unwrap(current.child_by_field_name("object"))
+            if container is not None and innermost(self.tables, node_text(container), offset) is not None:
+                cause = UnresolvedCause.FUNCTION_TABLE
+        if cause is None and current.type == "member_expression":
+            target = unwrap(current.child_by_field_name("object"))
+            member = property_name(current.child_by_field_name("property"))
+            if target is not None and target.type == "identifier" and member is not None:
+                literal = innermost(self.objects, node_text(target), offset)
+                if literal is not None and self._object_member_is_function(literal, member):
+                    cause = UnresolvedCause.OBJECT_METHOD
+                elif self._bound_cause(target, offset) is not None:
+                    cause = UnresolvedCause.SERVER_METHOD
+        return RawGap(offset, TrackingGap.UNRESOLVED_CALL, cause)
 
     def resolve(self, node: Node | None) -> tuple[str, bool] | None:
         """Return the qualified name of a member chain and whether its root was imported"""
@@ -1529,10 +1701,10 @@ class _JavaScriptFile:
         enum_value = self.enum_members.get(f"{node_text(target)}.{key}")
         if enum_value is not None:
             return self.static_text(enum_value, depth + 1)
-        container = self._as_object(target, depth + 1)
+        container = self.as_object(target, depth + 1)
         if container is None:
             return dynamic_text()
-        value = self._object_value(container, key)
+        value = self.object_value(container, key)
         if value is None:
             return dynamic_text()
         return self.static_text(value, depth + 1)
@@ -1584,7 +1756,7 @@ class _JavaScriptFile:
                 return mark_dynamic(join_texts(parts))
         return dynamic_text()
 
-    def _object_value(self, obj: Node, key: str) -> Node | None:
+    def object_value(self, obj: Node, key: str) -> Node | None:
         """Return the value stored under a key in an object literal"""
 
         for child in obj.named_children:
@@ -1596,7 +1768,7 @@ class _JavaScriptFile:
                 return self.constants.get(key, child)
         return None
 
-    def _as_object(self, node: Node | None, depth: int = 0) -> Node | None:
+    def as_object(self, node: Node | None, depth: int = 0) -> Node | None:
         """Follow constants until an object literal is reached"""
 
         current = unwrap(node)
@@ -1605,7 +1777,7 @@ class _JavaScriptFile:
         if current.type == "object":
             return current
         if current.type == "identifier" and node_text(current) in self.constants:
-            return self._as_object(self.constants[node_text(current)], depth + 1)
+            return self.as_object(self.constants[node_text(current)], depth + 1)
         return None
 
     def _function_range(self, node: Node | None) -> tuple[int, int] | None:
@@ -1645,9 +1817,9 @@ class _JavaScriptFile:
         if depth > MAX_CONSTANT_DEPTH:
             return [], True, []
         if current.type == "object":
-            properties = self._object_value(current, "properties")
-            if properties is not None and self._object_value(current, "type") is not None:
-                properties_object = self._as_object(properties)
+            properties = self.object_value(current, "properties")
+            if properties is not None and self.object_value(current, "type") is not None:
+                properties_object = self.as_object(properties)
                 if properties_object is None:
                     return [], True, []
                 return self._json_parameters(properties_object)
@@ -1705,10 +1877,10 @@ class _JavaScriptFile:
                 type_name = name
                 options = None
                 if arguments:
-                    options = self._as_object(arguments[0])
+                    options = self.as_object(arguments[0])
                 option = None
                 if options is not None:
-                    option = self._object_value(options, "description")
+                    option = self.object_value(options, "description")
                 if option is not None and description is None:
                     description = self.tool_text(option)
             current = target
@@ -1725,14 +1897,14 @@ class _JavaScriptFile:
             name = property_name(child.child_by_field_name("key"))
             if name is None:
                 continue
-            value = self._as_object(child.child_by_field_name("value"))
+            value = self.as_object(child.child_by_field_name("value"))
             type_name = None
             description = None
             if value is not None:
-                type_node = self._object_value(value, "type")
+                type_node = self.object_value(value, "type")
                 if type_node is not None:
                     type_name = self.static_text(type_node).value or None
-                description_node = self._object_value(value, "description")
+                description_node = self.object_value(value, "description")
                 if description_node is not None:
                     text = self.tool_text(description_node)
                     description = text.value
@@ -1748,7 +1920,6 @@ class _JavaScriptFile:
         declaration: DeclarationKind,
         schema: Node | None,
         bodies: list[tuple[int, int]],
-        entries: list[RawCall] | None = None,
     ) -> RawTool:
         """Build and record one tool"""
 
@@ -1766,99 +1937,106 @@ class _JavaScriptFile:
             parameters=parameters,
             parameters_are_dynamic=dynamic,
             bodies=bodies,
-            entries=entries or [],
             text_ranges=description.ranges + ranges,
         )
         self.report.tools.append(tool)
         return tool
 
     def _find_tools(self) -> None:
-        """Find every supported way of declaring a tool"""
+        """Find every supported way of declaring a tool, then the registrations that could not be read"""
 
+        read: set[int] = set()
         for call in self.nodes["call_expression"]:
-            function = call.child_by_field_name("function")
-            if function is None or function.type != "member_expression":
-                continue
-            method = property_name(function.child_by_field_name("property"))
-            arguments = call_arguments(call)
-            if method == "tool" and len(arguments) >= 2 and self._as_object(arguments[0]) is not None:
-                self._config_tool(call, arguments)
-            elif method == "tool" and arguments and not self.static_text(arguments[0]).dynamic:
-                self._server_tool(call, arguments)
-            elif method == "registerTool" and len(arguments) >= 2:
-                self._register_tool(call, arguments)
-            elif method == "addTool" and arguments:
-                config = self._as_object(arguments[0])
-                if config is not None:
-                    self._object_tool(config, call.start_byte, DeclarationKind.ADD_TOOL_OBJECT, "parameters")
-            elif method == "setRequestHandler" and len(arguments) >= 2:
-                self._request_handler(arguments)
+            before = len(self.report.tools)
+            self._read_registration(call)
+            if len(self.report.tools) > before:
+                read.add(call.id)
         for definition in self.nodes["class_declaration"] + self.nodes["class"]:
             self._tool_class(definition)
         self._find_low_level_tools()
         self._find_dispatch_blocks()
+        JavaScriptRegistrations(self, read).find()
+
+    def _read_registration(self, call: Node) -> None:
+        """Read one call that declares a tool or a low-level handler"""
+
+        function = call.child_by_field_name("function")
+        if function is None:
+            return
+        method = method_name(function)
+        arguments = call_arguments(call)
+        if any(argument.type == "spread_element" for argument in arguments[:2]):
+            return
+        if method == "tool" and len(arguments) >= 2 and self.as_object(arguments[0]) is not None:
+            self._config_tool(call, arguments)
+        elif method == "tool" and arguments and not self.static_text(arguments[0]).dynamic:
+            self._server_tool(call, arguments)
+        elif method == "registerTool" and len(arguments) >= 2:
+            self._register_tool(call, arguments)
+        elif method == "addTool" and arguments:
+            config = self.as_object(arguments[0])
+            if config is not None:
+                self._object_tool(config, call.start_byte, DeclarationKind.ADD_TOOL_OBJECT, "parameters")
+        elif method == "setRequestHandler" and len(arguments) >= 2:
+            self._request_handler(arguments)
 
     def _config_tool(self, call: Node, arguments: list[Node]) -> None:
         """Read server.tool({ name, description, schema }, handler), the form of the tmcp SDK"""
 
-        config = self._as_object(arguments[0])
-        if config is None or self._object_value(config, "name") is None:
+        config = self.as_object(arguments[0])
+        if config is None or self.object_value(config, "name") is None:
             return
         tool = self._object_tool(config, call.start_byte, DeclarationKind.SERVER_TOOL, "schema")
-        if tool is None or not self._is_handler(arguments[1]):
-            return
-        bodies, entries = self._handler(arguments[1])
-        tool.bodies.extend(bodies)
-        tool.entries.extend(entries)
+        if tool is not None:
+            self.link_action(tool, arguments[1])
 
     def _server_tool(self, call: Node, arguments: list[Node]) -> None:
         """Read server.tool(name, description?, schema?, annotations?, handler)"""
 
         rest = arguments[1:]
-        bodies: list[tuple[int, int]] = []
-        entries: list[RawCall] = []
-        if rest and self._is_handler(rest[-1]):
-            bodies, entries = self._handler(rest[-1])
+        action = None
+        if rest and (self._is_handler(rest[-1]) or not self._is_data(rest[-1])):
+            action = rest[-1]
             rest = rest[:-1]
         description = TextValue()
         schema = None
         if rest:
             first = rest[0]
-            if self._as_object(first) is None and unwrap(first) is not None and unwrap(first).type != "call_expression":
+            if self.as_object(first) is None and unwrap(first) is not None and unwrap(first).type != "call_expression":
                 description = self.tool_text(first)
                 rest = rest[1:]
             if rest:
                 schema = rest[0]
-        tool = self._add_tool(
-            arguments[0], description, call.start_byte, DeclarationKind.SERVER_TOOL, schema, bodies, entries
-        )
+        tool = self._add_tool(arguments[0], description, call.start_byte, DeclarationKind.SERVER_TOOL, schema, [])
+        self.link_action(tool, action)
         if description.dynamic and len(arguments) > 1:
             tool.description_range = (arguments[1].start_byte, arguments[1].end_byte)
         if len(rest) > 1:
             self._read_annotations(tool, rest[1], 0)
 
+    def _is_data(self, node: Node) -> bool:
+        """Tell whether the last argument of server.tool(...) is an object or a text, which cannot be an action"""
+
+        return self.as_object(node) is not None or not self.static_text(node).dynamic
+
     def _register_tool(self, call: Node, arguments: list[Node]) -> None:
         """Read server.registerTool(name, { description, inputSchema }, handler)"""
 
-        config = self._as_object(arguments[1])
+        config = self.as_object(arguments[1])
         description = TextValue()
         schema = None
         description_range = (arguments[1].start_byte, arguments[1].end_byte)
         if config is None:
             description = dynamic_text()
         else:
-            description_node = self._object_value(config, "description")
+            description_node = self.object_value(config, "description")
             if description_node is not None:
                 description = self.tool_text(description_node)
                 description_range = (description_node.start_byte, description_node.end_byte)
-            schema = self._object_value(config, "inputSchema")
-        bodies: list[tuple[int, int]] = []
-        entries: list[RawCall] = []
+            schema = self.object_value(config, "inputSchema")
+        tool = self._add_tool(arguments[0], description, call.start_byte, DeclarationKind.REGISTER_TOOL, schema, [])
         if len(arguments) > 2:
-            bodies, entries = self._handler(arguments[2])
-        tool = self._add_tool(
-            arguments[0], description, call.start_byte, DeclarationKind.REGISTER_TOOL, schema, bodies, entries
-        )
+            self.link_action(tool, arguments[2])
         if description.dynamic:
             tool.description_range = description_range
         if config is None:
@@ -1873,19 +2051,18 @@ class _JavaScriptFile:
             return None
         self.seen_objects.add(config.id)
         description = TextValue()
-        description_node = self._object_value(config, "description")
+        description_node = self.object_value(config, "description")
         if description_node is not None:
             description = self.tool_text(description_node)
-        bodies, entries = self._handler(self._object_value(config, "execute"))
         tool = self._add_tool(
-            self._object_value(config, "name"),
+            self.object_value(config, "name"),
             description,
             offset,
             declaration,
-            self._object_value(config, schema_key),
-            bodies,
-            entries,
+            self.object_value(config, schema_key),
+            [],
         )
+        self.link_action(tool, self.object_value(config, "execute"))
         self._declare(tool, config)
         if description_node is not None and description.dynamic:
             tool.description_range = (description_node.start_byte, description_node.end_byte)
@@ -1894,18 +2071,18 @@ class _JavaScriptFile:
     def _declare(self, tool: RawTool, config: Node) -> None:
         """Read the title and annotations the author declares in a tool config object"""
 
-        title = self._object_value(config, TITLE_KEY)
+        title = self.object_value(config, TITLE_KEY)
         if title is not None:
             tool.title = self.tool_text(title)
             tool.text_ranges.extend(tool.title.ranges)
-        annotations = self._object_value(config, "annotations")
+        annotations = self.object_value(config, "annotations")
         if annotations is not None:
             self._read_annotations(tool, annotations, 0)
 
     def _read_annotations(self, tool: RawTool, node: Node, depth: int) -> None:
         """Read an object of behavior hints, values kept as declared"""
 
-        container = self._as_object(node, depth)
+        container = self.as_object(node, depth)
         if container is None:
             current = unwrap(node)
             if current is None or current.type not in UNSET_NODES:
@@ -1940,11 +2117,8 @@ class _JavaScriptFile:
         if method == LIST_TOOLS_METHOD or method.endswith(LIST_TOOLS_SCHEMAS):
             self.list_handlers.append(arguments[1])
         elif method == CALL_TOOL_METHOD or method.endswith(CALL_TOOL_SCHEMAS):
-            bodies, entries = self._handler(arguments[1])
-            for start, end in bodies:
-                self.report.call_handlers.append(RawHandler(start, end))
-            for entry in entries:
-                self.report.call_handlers.append(RawHandler(reference=entry))
+            self.handler_nodes.append(arguments[1])
+            self.actions.update(self._handler(arguments[1])[0])
 
     def _sdk_registry_handler(self, handler: Node) -> bool:
         """Tell whether a tools handler is the MCP SDK's own: it reads this._registeredTools in the class that defines registerTool"""
@@ -1971,6 +2145,16 @@ class _JavaScriptFile:
             for member in body.named_children
         )
 
+    def _parent_class(self, heritage: Node) -> Node | None:
+        """Return the name a class extends, with or without the extends clause of TypeScript"""
+
+        for child in heritage.named_children:
+            if child.type == "extends_clause":
+                return unwrap(child.child_by_field_name("value"))
+            if child.type in REFERENCE_TYPES:
+                return child
+        return None
+
     def _tool_class(self, definition: Node) -> None:
         """Read a class that extends MCPTool with name and description fields"""
 
@@ -1978,10 +2162,20 @@ class _JavaScriptFile:
         for child in definition.named_children:
             if child.type == "class_heritage":
                 heritage = child
-        if heritage is None or not TOOL_CLASS_PATTERN.search(node_text(heritage)):
-            return
         body = definition.child_by_field_name("body")
-        if body is None:
+        if heritage is None or body is None:
+            return
+        parent = self._parent_class(heritage)
+        library = self.resolve(parent)
+        direct = TOOL_CLASS_PATTERN.search(node_text(heritage)) is not None
+        if library is not None and library[1] and library[0].rsplit(".", 1)[-1] == TOOL_CLASS_NAME:
+            direct = True
+        label = class_name(definition) or ""
+        if not direct:
+            if parent is not None and parent.type == "identifier":
+                file, member = self.internal.get(node_text(parent), (None, node_text(parent)))
+                target = RawCall(definition.start_byte, member or DEFAULT_EXPORT, file)
+                self.report.tool_classes.append(RawToolClass(label, definition.start_byte, target))
             return
         fields: dict[str, Node] = {}
         for member in body.named_children:
@@ -1991,6 +2185,7 @@ class _JavaScriptFile:
             value = member.child_by_field_name("value")
             if name is not None and value is not None:
                 fields[name] = value
+        self.report.tool_classes.append(RawToolClass(label, definition.start_byte, read="name" in fields))
         if "name" not in fields:
             return
         description = TextValue()
@@ -2004,6 +2199,17 @@ class _JavaScriptFile:
             fields.get("schema"),
             [(definition.start_byte, definition.end_byte)],
         )
+        methods = [
+            member
+            for member in body.named_children
+            if member.type == "method_definition" and property_name(member.child_by_field_name("name")) == "execute"
+        ]
+        if methods:
+            self.actions.update((method.start_byte, method.end_byte) for method in methods)
+        else:
+            before = len(tool.bodies)
+            self.link_action(tool, fields.get("execute"))
+            tool.linked = len(tool.bodies) > before
         if "description" in fields and description.dynamic:
             tool.description_range = (fields["description"].start_byte, fields["description"].end_byte)
         if TITLE_KEY in fields:
@@ -2038,9 +2244,9 @@ class _JavaScriptFile:
         for obj in self.nodes["object"]:
             if not any(start <= obj.start_byte < end for start, end in roots):
                 continue
-            if self._object_value(obj, "name") is None:
+            if self.object_value(obj, "name") is None:
                 continue
-            if self._object_value(obj, "description") is None and self._object_value(obj, "inputSchema") is None:
+            if self.object_value(obj, "description") is None and self.object_value(obj, "inputSchema") is None:
                 continue
             self._object_tool(obj, obj.start_byte, DeclarationKind.LOW_LEVEL, "inputSchema")
 
@@ -2184,11 +2390,11 @@ class _JavaScriptFile:
         if not arguments:
             return UrlKind.UNKNOWN, None
         first = unwrap(arguments[0])
-        options = self._as_object(first)
+        options = self.as_object(first)
         if options is not None:
             first = None
             for key in keys:
-                first = first or self._object_value(options, key)
+                first = first or self.object_value(options, key)
         if first is None:
             return UrlKind.UNKNOWN, None
         text = self.static_text(first)
@@ -2202,12 +2408,12 @@ class _JavaScriptFile:
         if name.rsplit(".", 1)[-1] in NETWORK_SEND_METHODS:
             return True
         for argument in arguments:
-            options = self._as_object(argument)
+            options = self.as_object(argument)
             if options is None:
                 continue
-            if any(self._object_value(options, key) is not None for key in NETWORK_BODY_KEYS):
+            if any(self.object_value(options, key) is not None for key in NETWORK_BODY_KEYS):
                 return True
-            method = self._object_value(options, "method")
+            method = self.object_value(options, "method")
             if method is not None:
                 verb = self.static_text(method)
                 if verb.dynamic or verb.value.upper() not in SAFE_HTTP_METHODS:
@@ -2319,11 +2525,11 @@ class _JavaScriptFile:
         """Return the fixed host of the URL of a plain request, following a name and filling templates"""
 
         current = unwrap(node)
-        options = self._as_object(current)
+        options = self.as_object(current)
         if options is not None:
             current = None
             for key in JAVASCRIPT_URL_KEYS:
-                current = current or self._object_value(options, key)
+                current = current or self.object_value(options, key)
         if current is not None and current.type == "identifier":
             current = self._value_of(current, call) or current
         return literal_host(self.tool_text(current))
@@ -2503,13 +2709,13 @@ class _JavaScriptFile:
         values = [argument for argument in values if unwrap(argument).type not in FUNCTION_TYPES]
         if not values:
             return None
-        options = self._as_object(values[0])
+        options = self.as_object(values[0])
         path: Node | None = None
         if options is not None:
             if len(values) > 1:
                 return None
-            host = self._object_value(options, "host")
-            path = self._object_value(options, "path")
+            host = self.object_value(options, "host")
+            path = self.object_value(options, "path")
             if host is not None and self.static_text(host).value not in LOCAL_HOSTS:
                 return None
             if host is None and path is None:

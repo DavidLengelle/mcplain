@@ -6,7 +6,7 @@ from mcplain.analyze import analyze_input
 from mcplain.capabilities import Capability
 from mcplain.fetch.source import resolve_source
 from mcplain.inputs import parse_input
-from mcplain.models import AnalysisStatus, ReputationStatus, SourceKind, SourceOrigin, UrlKind, VerdictColor
+from mcplain.models import AnalysisStatus, ReputationStatus, SourceKind, SourceOrigin, UnresolvedCause, UrlKind, VerdictColor
 
 pytestmark = pytest.mark.network
 
@@ -51,20 +51,20 @@ def test_pypi_fetch_server() -> None:
     assert result.source.integrity is not None
 
 
-def test_real_fetch_tool_reaches_the_network_through_fetch_url() -> None:
-    """The fetch tool shows network via fetch_url with a dynamic URL"""
+def test_real_fetch_tool_reaches_the_network_through_stream_get() -> None:
+    """The fetch tool shows network via stream_get, called by its own functions, with a dynamic URL"""
 
     result = analyze_input("uvx mcp-server-fetch")
     [fetch] = result.servers[0].tools
     network = [finding for finding in fetch.findings if finding.capability is Capability.NETWORK]
     assert any(
-        [step.function for step in finding.call_chain] == ["fetch_url"] and finding.url_kind is UrlKind.DYNAMIC
+        finding.call_chain[-1].function == "stream_get" and finding.url_kind is UrlKind.DYNAMIC
         for finding in network
     )
 
 
 def test_real_filesystem_tools_all_show_capabilities() -> None:
-    """write_file writes through writeFileContent, the package's own helpers below it, and the verdict stays orange"""
+    """write_file writes through writeFileContent, and the two deletions made by deleteHandler are never silent"""
 
     result = analyze_input("npx -y @modelcontextprotocol/server-filesystem@latest")
     assert result.verdict.color is VerdictColor.ORANGE
@@ -73,8 +73,11 @@ def test_real_filesystem_tools_all_show_capabilities() -> None:
     assert write
     assert [step.function for step in write[0].call_chain][0] == "writeFileContent"
     assert write[0].file.startswith("dist/")
-    empty = sorted(name for name, tool in tools.items() if not tool.findings)
-    assert empty == ["list_allowed_directories"]
+    empty = sorted(name for name, tool in tools.items() if not tool.findings and not tool.name_is_dynamic)
+    assert empty == ["delete_directory", "delete_file", "list_allowed_directories"]
+    assert all(tool.gaps for tool in tools.values() if tool.name_is_dynamic)
+    for name in ("delete_directory", "delete_file"):
+        assert UnresolvedCause.RETURNED_FUNCTION in {place.cause for place in tools[name].gap_places}
 
 
 def test_reputation_is_checked_on_osv() -> None:
@@ -96,7 +99,7 @@ def test_fetch_is_orange_by_open_network() -> None:
     assert "O01" in rules
     assert not any(rule.startswith("R") for rule in rules)
     open_network = [alert for alert in verdict.alerts if alert.rule == "O01"]
-    assert open_network[0].function == "fetch_url"
+    assert open_network[0].function == "stream_get"
 
 
 def test_filesystem_is_orange_by_powerful_capability() -> None:
