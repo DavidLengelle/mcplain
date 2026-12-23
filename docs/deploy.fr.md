@@ -595,6 +595,16 @@ Puis, depuis ton PC, dans un navigateur :
       dev derrière Caddy en HTTPS : aucune erreur, `/en` mène à `/` en une seule redirection, sans boucle 307.
 - [ ] **Une analyse marche** (par exemple `uvx mcp-server-time`). Si elle finit en gris avec une erreur de téléchargement,
       regarde `docker compose logs egress-fetch` : `could not be resolved` veut dire que Quad9 ne répond pas. Préviens Claude.
+- [ ] **La durée d'une grosse analyse** : lance `npx -y @launchdarkly/mcp-server`, une seule fois, et attends le rapport. Puis,
+      sur le serveur :
+
+      ```
+      docker compose exec -T postgres psql -U mcplain -d mcplain -c "SELECT finished_at - started_at AS duree, state, from_cache, input FROM analyses ORDER BY created_at DESC LIMIT 3"
+      ```
+
+      Repère, sur le poste de dev (décembre 2026) : 43 s quand elle est seule, 53 s dans le banc avec deux ateliers à la fois.
+      La limite d'un atelier est de 120 s : après, l'analyse est arrêtée et finit en gris. Si `from_cache` vaut `t`, la mesure ne
+      compte pas. **Si elle dépasse 90 s, on en reparle avant l'ouverture.** Note la durée ici : ____ s.
 - [ ] **Deux visiteurs, deux compteurs** : ton PC et ton téléphone en 4G (sans compte) voient chacun leur propre compteur.
 - [ ] **Les e-mails** (inscription, mot de passe oublié) arrivent dans Mailpit, avec des liens en `https://essai.mcplain.dev`.
 - [ ] `curl -I http://essai.mcplain.dev/` répond `308` vers `https://`.

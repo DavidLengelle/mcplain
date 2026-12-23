@@ -253,22 +253,22 @@ de ce dossier n'est décrit nulle part ailleurs.
 
 ## 8. Avant et après les séances 7
 
-Onze mesures comptent. La première, faite avant toute correction (moteur 0.2.1). La mesure propre du
+Douze mesures comptent. La première, faite avant toute correction (moteur 0.2.1). La mesure propre du
 3 novembre 2026 (moteur 0.4.0, règles version 2). La mesure propre du 3 novembre au soir (moteur 0.5.0, règles
 version 3, séance 7 quater), faite après les corrections décidées ce jour-là. La mesure du 4 novembre (moteur
-0.5.1, séance 7 quinquies), qui a servi de référence publique jusqu'au 9 novembre. La mesure du 9 novembre (moteur 0.5.2, corpus partie 2). Celle du 9 novembre après les décisions de David (moteur 0.6.0, règles version 4). Celle du 12 novembre (moteur 0.6.1, règles version 4, enquête sur fetch 2026.11.11). Celle du 25 novembre (moteur 0.7.0, règles version 4, séance 11). Celle du 25 novembre au soir (moteur 0.8.0, règles version 4, séance 11b). Celle du 23 décembre 2026 (moteur 0.8.1, règles version 4). Et celle du 23 décembre au soir (moteur 0.9.0, règles version 4, séance 12 ter), qui est la nouvelle référence publique. Les mesures propres ont été faites sur une machine vérifiée avant de
+0.5.1, séance 7 quinquies), qui a servi de référence publique jusqu'au 9 novembre. La mesure du 9 novembre (moteur 0.5.2, corpus partie 2). Celle du 9 novembre après les décisions de David (moteur 0.6.0, règles version 4). Celle du 12 novembre (moteur 0.6.1, règles version 4, enquête sur fetch 2026.11.11). Celle du 25 novembre (moteur 0.7.0, règles version 4, séance 11). Celle du 25 novembre au soir (moteur 0.8.0, règles version 4, séance 11b). Celle du 23 décembre 2026 (moteur 0.8.1, règles version 4). Celle du 23 décembre au soir (moteur 0.9.0, règles version 4, séance 12 ter). Et celle du 24 décembre (moteur 0.9.1, règles version 4, complément de la séance 12 ter), qui est la nouvelle référence publique. Les mesures propres ont été faites sur une machine vérifiée avant de
 commencer (charge basse, aucun conteneur d'un autre projet), avec des images reconstruites et des analyses
 fraîches (aucune servie par le cache).
 
-| | Moteur 0.2.1 (29 octobre) | Moteur 0.4.0 (3 novembre) | Moteur 0.5.0 (3 novembre au soir) | Moteur 0.5.1 (4 novembre) | Moteur 0.5.2 (9 novembre) | Moteur 0.6.0 (9 novembre) | Moteur 0.6.1 (12 novembre) | Moteur 0.7.0 (25 novembre) | Moteur 0.8.0 (25 novembre au soir) | Moteur 0.8.1 (23 décembre) | Moteur 0.9.0 (23 décembre au soir) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Vert | 3 | 5 | 5 | 5 | 5 | 5 | 6 | 4 | 2 | 2 | 2 |
-| Orange | 30 | 30 | 36 | 35 | 34 | 34 | 34 | 34 | 35 | 35 | 35 |
-| Rouge | 7 | 7 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| Gris | 12 | 10 | 10 | 11 | 12 | 12 | 11 | 13 | 14 | 14 | 14 |
-| Délais dépassés | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Échecs à part | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Verdicts clairs | 78,4 % | 82,4 % | 82,4 % | 80,4 % | 78,4 % | 78,4 % | 80,4 % | 76,5 % | 74,5 % | 74,5 % | 74,5 % |
+| | Moteur 0.2.1 (29 octobre) | Moteur 0.4.0 (3 novembre) | Moteur 0.5.0 (3 novembre au soir) | Moteur 0.5.1 (4 novembre) | Moteur 0.5.2 (9 novembre) | Moteur 0.6.0 (9 novembre) | Moteur 0.6.1 (12 novembre) | Moteur 0.7.0 (25 novembre) | Moteur 0.8.0 (25 novembre au soir) | Moteur 0.8.1 (23 décembre) | Moteur 0.9.0 (23 décembre au soir) | Moteur 0.9.1 (24 décembre) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Vert | 3 | 5 | 5 | 5 | 5 | 5 | 6 | 4 | 2 | 2 | 2 | 2 |
+| Orange | 30 | 30 | 36 | 35 | 34 | 34 | 34 | 34 | 35 | 35 | 35 | 35 |
+| Rouge | 7 | 7 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Gris | 12 | 10 | 10 | 11 | 12 | 12 | 11 | 13 | 14 | 14 | 14 | 14 |
+| Délais dépassés | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Échecs à part | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Verdicts clairs | 78,4 % | 82,4 % | 82,4 % | 80,4 % | 78,4 % | 78,4 % | 80,4 % | 76,5 % | 74,5 % | 74,5 % | 74,5 % | 74,5 % |
 
 Ce qui a changé entre 0.2.1 et 0.4.0 (séances 7 et 7 bis) :
 
@@ -401,9 +401,19 @@ Ce qui a changé entre 0.8.1 et 0.9.0 (23 décembre 2026 au soir, séance 12 ter
 - gitlab (3.5.0) et duckduckgo (0.8.0) ont sorti une nouvelle version dans la journée, même couleur. Mesure faite dans des ateliers
   neufs, aucune analyse servie par le cache.
 
+Ce qui a changé entre 0.9.0 et 0.9.1 (24 décembre 2026, complément de la séance 12 ter) :
+
+- un serveur n'est plus jamais vert si son code contient de quoi allumer un voyant sans que MCPlain ait trouvé ce qui s'en sert ;
+- **aucune couleur ne change** sur les 52 serveurs, ni aucune règle, ni aucun cas gris, ni aucune version de paquet. `time` et
+  sentry-archived restent verts : ils n'ont pas de code de ce genre ;
+- 31 serveurs ont du code de ce genre (27 orange, 3 gris et le rouge). Leur rapport gagne une ligne dans « Pas vérifié », avec le
+  nombre d'endroits ;
+- la plus longue analyse reste launchdarkly : 57 s, contre 53 s (limite de l'atelier : 120 s). Durée totale : 542 s, contre 488 s, avec
+  d'autres tests lancés sur la machine au début de la mesure. Mesure faite dans des ateliers neufs, aucune analyse servie par le cache.
+
 ## 9. Les causes de gris restantes
 
-Mesure 0.9.0, identique à celles de 0.8.0 et de 0.8.1, sans compter le témoin Go (ceux de 0.6.1, plus sequential-thinking, calculator, postgres-archived et
+Mesure 0.9.1, identique à celles de 0.8.0, de 0.8.1 et de 0.9.0, sans compter le témoin Go (ceux de 0.6.1, plus sequential-thinking, calculator, postgres-archived et
 markitdown, moins puppeteer-archived) :
 
 | Cause | Serveurs | Pourquoi |

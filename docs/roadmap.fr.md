@@ -480,6 +480,19 @@ pas encore : c'est le travail de la séance « faire reculer le gris ».
 - [x] Banc : aucune couleur ne change, 20 serveurs gagnent des points « pas vérifié » (`docs/bench.fr.md`, section 8).
 - [x] Tests : `engine/tests/test_tool_actions.py`, un petit serveur par écriture dans `engine/tests/fixtures/tool_actions/`.
 
+### Complément : le filet (24 décembre 2026, moteur 0.9.1, règles version 4, prompt inchangé)
+
+- [x] Un serveur n'est jamais vert si son code contient de quoi allumer un voyant sans que MCPlain ait trouvé ce qui s'en sert (ni un
+      outil, ni le démarrage, ni l'installation). C'est une condition du vert, pas une règle : un orange ou un rouge ne change pas.
+      Pour cette condition seulement, le code d'une bibliothèque embarquée compte aussi.
+- [x] Faux positifs acceptés, écrits dans `docs/rules.fr.md` : une vieille fonction réseau jamais utilisée, un client réseau créé là où
+      MCPlain ne voit pas le lancement, et une bibliothèque embarquée qui ne sert pas.
+- [x] Formulaire de l'IA : dans ce cas, tous les outils valent `unknown` (`docs/ai.fr.md`).
+- [x] Site : la liste « Pas vérifié » montre 3 lignes puis un bouton, le total reste visible, et le code passe dans les « Détails
+      techniques » (`docs/web.fr.md`).
+- [x] Répétition : mesurer la durée d'une grosse analyse sur le serveur (`docs/deploy.fr.md`, étape 15).
+- [x] Tests : `engine/tests/test_unlinked_code.py`.
+
 ## PROCHAINE ÉTAPE
 
 1. La répétition sur essai.mcplain.dev (`docs/deploy.fr.md`, section 6).
