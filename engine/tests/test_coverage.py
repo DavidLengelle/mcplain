@@ -17,7 +17,7 @@ from mcplain.models import (
     UnresolvedCause,
     VerdictColor,
 )
-from mcplain.verdict import COMPILED_REASON, DYNAMIC_DESCRIPTION_REASON, PARSE_ERROR_REASON, READING_CASES
+from mcplain.verdict import COMPILED_REASON, DYNAMIC_DESCRIPTION_REASON, PARSE_ERROR_REASON, READING_CASES, UNLINKED_REASONS
 
 PYPROJECT = '[project]\nname = "x"\nversion = "1"\ndependencies = ["mcp>=2"]\n'
 HEADER = 'import subprocess\n\nfrom mcp.server import MCPServer\n\nmcp = MCPServer("x")\n'
@@ -157,7 +157,7 @@ def test_every_kind_and_reason_has_a_text(language: str) -> None:
     keys = set(load_catalog(language))
     reasons = [gap.value for gap in TrackingGap]
     reasons += [DYNAMIC_DESCRIPTION_REASON, PARSE_ERROR_REASON, COMPILED_REASON, "too_large"]
-    reasons += ["network_unresolved", "no_tools_found"]
+    reasons += ["network_unresolved", "no_tools_found", *UNLINKED_REASONS]
     expected = [f"coverage.kind.{kind.value}" for kind in CoverageKind]
     expected += [f"coverage.reason.{reason}" for reason in reasons]
     expected += ["coverage.checked", "coverage.nothing_found", "coverage.partial_verdict", "coverage.not_checked", "coverage.more"]

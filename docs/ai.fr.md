@@ -37,12 +37,15 @@ en séance 11b : une liste vide pouvait se lire « n'utilise aucune bibliothèqu
 n'avait pas pu suivre partait avec six `false` : l'IA pouvait écrire qu'il ne faisait rien. Maintenant :
 
 - `yes` : le voyant est allumé (`on` ou `danger`) ;
-- `unknown` : le voyant est éteint, mais MCPlain ne peut pas le savoir. Quatre cas :
+- `unknown` : le voyant est éteint, mais MCPlain ne peut pas le savoir. Cinq cas :
   1. l'outil a une lacune de suivi (dont `unresolved_call`) : toutes ses capacités éteintes ;
   2. l'outil est déclaré hors du code serveur : toutes ses capacités éteintes ;
   3. le serveur est lu en partie (fichier compilé, sauté ou illisible ; un outil qui appelle ce code n'a pas de lacune) :
      toutes les capacités éteintes de tous les outils ;
-  4. une bibliothèque réseau n'est pas suivie : `internet` de tous les outils, s'il n'est pas allumé.
+  4. une bibliothèque réseau n'est pas suivie : `internet` de tous les outils, s'il n'est pas allumé ;
+  5. le verdict est gris et MCPlain a trouvé du code sensible sans trouver ce qui s'en sert (raison `caveat.unlinked_code`,
+     moteur 0.9.1) : toutes les capacités éteintes de tous les outils, car n'importe lequel s'en sert peut-être. Dans un orange
+     ou un rouge, ce code ne change rien au formulaire.
 
   `server_capabilities` suit les mêmes cas : un seul outil non suivi suffit ;
 - `no` : rien trouvé dans le code du serveur lui-même. Ça ne veut jamais dire que le serveur ne le fait pas : MCPlain ne lit

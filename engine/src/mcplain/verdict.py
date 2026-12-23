@@ -3,7 +3,7 @@
 from mcplain.capabilities import LOCAL_CAPABILITIES, Capability, belongs_to, is_request
 from mcplain.config import DEFAULT_LIMITS
 from mcplain.detect import language_name
-from mcplain.lamps import LampId, lamp_states, level_for
+from mcplain.lamps import LAMPS, LampId, lamp_states, level_for
 from mcplain.models import (
     Alert,
     AnalysisResult,
@@ -18,6 +18,7 @@ from mcplain.models import (
     Lamp,
     LocationKind,
     Message,
+    OutsideKind,
     ServerAnalysis,
     Tool,
     UrlKind,
@@ -59,6 +60,7 @@ READING_CASES: frozenset[GrayCase] = frozenset(
         GrayCase.INCOMPLETE_TRACKING,
         GrayCase.DYNAMIC_DESCRIPTIONS,
         GrayCase.NETWORK_UNRESOLVED,
+        GrayCase.UNLINKED_CODE,
     }
 )
 DYNAMIC_DESCRIPTION_REASON = "dynamic_description"
@@ -68,6 +70,13 @@ LINK_LIST_NOTE = "note.mostly_documentation"
 NOT_FOLLOWED_NOTE = "lamp.internet.note_not_followed"
 ADDRESS_KINDS: frozenset[UrlKind] = frozenset({UrlKind.LITERAL, UrlKind.DYNAMIC})
 CAVEAT_PREFIX = "caveat."
+UNLINKED_CAVEAT = "caveat.unlinked_code"
+UNLINKED_REASONS: tuple[str, str] = ("unlinked_code_one", "unlinked_code")
+UNLINKED_TITLES: dict[frozenset[LampId], str] = {
+    frozenset({LampId.INTERNET}): "gray.unlinked_code.reason_internet",
+    frozenset({LampId.FILES_READ}): "gray.unlinked_code.reason_files",
+    frozenset({LampId.FILES_READ, LampId.INTERNET}): "gray.unlinked_code.reason_files_internet",
+}
 
 DEFAULT_REGISTRY = RuleRegistry()
 for rule_class in RED_RULES + ORANGE_RULES:
@@ -100,7 +109,27 @@ def network_not_followed(server: ServerAnalysis) -> list[str]:
     )
 
 
-def incomplete_reading(result: AnalysisResult) -> list[str]:
+def lit_lamps(findings: list[Finding]) -> frozenset[LampId]:
+    """Return the lamps that the capabilities of some findings can light"""
+
+    capabilities = {finding.capability for finding in findings}
+    return frozenset(spec.lamp for spec in LAMPS if spec.capabilities & capabilities)
+
+
+def unlinked_code(server: ServerAnalysis, libraries: bool) -> list[Finding]:
+    """Return the server code that can light a lamp and that no tool, startup or install was seen to use"""
+
+    return [
+        finding
+        for finding in counted_findings(server)
+        if finding.outside is OutsideKind.NEVER_CALLED
+        and not finding.shared_by_tools
+        and (libraries or finding.unused_library is None)
+        and lit_lamps([finding])
+    ]
+
+
+def incomplete_reading(result: AnalysisResult, libraries: bool) -> list[str]:
     """Return why the code could not be fully read and followed; any of them keeps the verdict from green"""
 
     codes = []
@@ -120,13 +149,38 @@ def incomplete_reading(result: AnalysisResult) -> list[str]:
         codes.append("caveat.dynamic_descriptions")
     if any(network_not_followed(server) for server in servers):
         codes.append("caveat.network_unresolved")
+    if any(unlinked_code(server, libraries) for server in servers):
+        codes.append(UNLINKED_CAVEAT)
     return codes
 
 
-def not_checked(result: AnalysisResult) -> list[CoverageItem]:
-    """List what could not be checked in the server code: calls, descriptions, files, network libraries, tools"""
+def unlinked_items(result: AnalysisResult, libraries: bool) -> list[CoverageItem]:
+    """Return one line per server for its code with no use found: the number of places, and the first one"""
 
-    items: list[CoverageItem] = []
+    items = []
+    for server in result.servers:
+        findings = unlinked_code(server, libraries)
+        if not findings:
+            continue
+        first = min(findings, key=lambda finding: (finding.file, finding.line))
+        count = len({(finding.file, finding.line) for finding in findings})
+        items.append(
+            CoverageItem(
+                kind=CoverageKind.CODE,
+                reason=UNLINKED_REASONS[min(count, 2) - 1],
+                file=first.file,
+                line=first.line,
+                snippet=first.snippet,
+                count=count,
+            )
+        )
+    return items
+
+
+def not_checked(result: AnalysisResult, libraries: bool) -> list[CoverageItem]:
+    """List what could not be checked in the server code: code with no use found, calls, descriptions, files, libraries"""
+
+    items = unlinked_items(result, libraries)
     for server in result.servers:
         if not server.tools:
             items.append(CoverageItem(kind=CoverageKind.TOOLS, reason=GrayCase.NO_TOOLS_FOUND.value))
@@ -181,7 +235,7 @@ def not_checked(result: AnalysisResult) -> list[CoverageItem]:
     return items
 
 
-def coverage(result: AnalysisResult) -> Coverage:
+def coverage(result: AnalysisResult, libraries: bool) -> Coverage:
     """Say what was checked in a server read only in part: tools fully followed, files read, and what was not checked"""
 
     tools = [tool for server in result.servers for tool in server.tools if tool.location_kind is LocationKind.SERVER_CODE]
@@ -189,7 +243,7 @@ def coverage(result: AnalysisResult) -> Coverage:
     analyzed = sum(server.files_analyzed for server in result.servers)
     broken = {(index, error.file) for index, server in enumerate(result.servers) for error in server.parse_errors}
     unread = sum(len(server.skipped_files) + len(server.compiled_files) for server in result.servers)
-    items = not_checked(result)
+    items = not_checked(result, libraries)
     return Coverage(
         tools_total=len(tools),
         tools_followed=len(followed),
@@ -259,6 +313,10 @@ def headline(result: AnalysisResult, verdict: Verdict, unknown_network: bool) ->
         if verdict.gray_case is GrayCase.NETWORK_UNRESOLVED:
             libraries = sorted({library for server in result.servers for library in network_not_followed(server)})
             params["library"] = ", ".join(libraries)
+        if verdict.gray_case is GrayCase.UNLINKED_CODE:
+            lamps = lit_lamps([finding for server in result.servers for finding in unlinked_code(server, True)])
+            title = UNLINKED_TITLES.get(lamps, "gray.unlinked_code.reason")
+            return Message(code=title), Message(code="gray.unlinked_code.advice")
         prefix = f"gray.{verdict.gray_case.value}"
         return Message(code=f"{prefix}.reason", params=params), Message(code=f"{prefix}.advice", params=params)
     title = Message(code="verdict.green.title")
@@ -293,15 +351,16 @@ def compute_verdict(result: AnalysisResult, registry: RuleRegistry = DEFAULT_REG
         reasons.append(f"status.{result.status.value}")
     elif not result.servers or all(server.files_analyzed == 0 for server in result.servers):
         reasons.append("nothing_analyzable")
-    reading = incomplete_reading(result)
+    libraries = not alerts
+    reading = incomplete_reading(result, libraries)
     reasons.extend(reading)
     if not alerts and reasons:
         verdict.color = VerdictColor.GRAY
         verdict.gray_case = gray_case(result, reasons)
         if verdict.gray_case in READING_CASES and result.servers:
-            verdict.coverage = coverage(result)
+            verdict.coverage = coverage(result, libraries)
     if verdict.color in PARTIAL_COLORS and reading:
-        verdict.coverage = coverage(result)
+        verdict.coverage = coverage(result, libraries)
     unknown = False
     if verdict.color is VerdictColor.GREEN:
         domains, unknown = network_domains(result)

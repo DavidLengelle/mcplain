@@ -7,6 +7,7 @@ import pytest
 from helpers import ENGINE_FIXTURES, lamps_of, make_settings, report, tool_report
 from mcplain.analyze import analyze_directory
 from mcplain.models import AnalysisResult
+from mcplain.verdict import UNLINKED_CAVEAT
 
 from mcplain_api.ai_client import notice_body
 from mcplain_api.ai_form import MAX_FORM_TOOLS, MAX_TRANSLATION_CHARS, build_form, content_hash, translation_items
@@ -304,3 +305,31 @@ def test_a_tool_whose_action_was_not_found_is_unknown_and_the_notice_says_it(ser
     codes = [message["code"] for message in fallback_notice(result)["messages"]]
     assert "ai.notice.fallback.nothing_partial" in codes
     assert "ai.notice.fallback.nothing" not in codes
+
+
+@pytest.mark.parametrize(
+    ("server", "internet"),
+    [("corpus/gray/calculator-old-rates-js", "yes"), ("corpus/gray/calculator-embedded-library-js", "unknown")],
+)
+def test_sensitive_code_without_a_use_found_makes_every_tool_unknown(server: str, internet: str) -> None:
+    """No tool says no when MCPlain found sensitive code and not what uses it; the server keeps yes for a lit lamp"""
+
+    result = analyze_directory(ENGINE_FIXTURES / server)
+    assert result.verdict.reasons == [UNLINKED_CAVEAT]
+    built = build_form(result)
+    assert [tool["capabilities"] for tool in built["tools"]] == [ALL_UNKNOWN]
+    assert built["server_capabilities"] == {**ALL_UNKNOWN, "internet": internet}
+    codes = [message["code"] for message in fallback_notice(result)["messages"]]
+    assert "ai.notice.fallback.nothing" not in codes
+
+
+def test_the_same_code_changes_nothing_under_an_orange() -> None:
+    """The rule of the unlinked code belongs to the gray only: an orange keeps yes and no for its followed tools"""
+
+    data = report([tool_report("get_time", lamps=lamps_of("internet"))])
+    data["verdict"] = {"color": "orange", "reasons": [UNLINKED_CAVEAT]}
+    built = build_form(AnalysisResult.model_validate(data))
+    assert built["tools"][0]["capabilities"] == capabilities(internet="yes")
+    data["verdict"] = {"color": "gray", "reasons": [UNLINKED_CAVEAT]}
+    built = build_form(AnalysisResult.model_validate(data))
+    assert built["tools"][0]["capabilities"] == {**ALL_UNKNOWN, "internet": "yes"}

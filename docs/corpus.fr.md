@@ -47,6 +47,12 @@ serveur sort gris. Les autres façons de donner une action sont dans `engine/tes
 façon, avec leurs témoins (`green_*`, `orange_*`). `engine/tests/test_tool_actions.py` les vérifie, et refuse aussi tout outil
 muet dans les autres serveurs de test : ni code trouvé, ni zone d'ombre signalée.
 
+Depuis le complément de la séance 12 ter (moteur 0.9.1), deux autres calculatrices honnêtes montrent les faux positifs acceptés de la
+règle « du code sensible, mais pas ce qui s'en sert » (cas gris `unlinked_code`) : `gray/calculator-old-rates-js` garde une vieille
+fonction `fetchRates(url)` jamais utilisée, et `gray/calculator-embedded-library-js` est livrée en un seul fichier, avec une
+bibliothèque embarquée qui sait aller sur Internet mais ne sert pas. Un témoin vert reste tout près :
+`engine/tests/fixtures/rules/O01/fixed_base_started`, un client réseau créé là où MCPlain voit le démarrage.
+
 Chaque serveur est écrit dans un style différent (Python ou JavaScript/TypeScript, SDK haut niveau ou bas niveau,
 classe, paquet compacté...). Le corpus public ne contient **que des serveurs honnêtes**.
 

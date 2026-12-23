@@ -1,0 +1,6 @@
+color = "gray"
+accept = ["gray"]
+rules = []
+gray_case = "unlinked_code"
+style = "JavaScript, a calculator that keeps an old function that reads exchange rates, which nothing calls."
+tests = "Known false positive: code of the server can go on the Internet and MCPlain did not find what uses it. Gray, never green."

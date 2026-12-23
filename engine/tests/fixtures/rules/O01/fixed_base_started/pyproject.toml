@@ -1,0 +1,7 @@
+[project]
+name = "o01-fixed-base-parameter"
+version = "0.1.0"
+dependencies = ["mcp>=2.3", "httpx"]
+
+[project.scripts]
+issue-reader = "issue_reader.server:main"

@@ -10,7 +10,7 @@ from mcplain.analyze import analyze_directory
 from mcplain.capabilities import Capability
 from mcplain.cli import render
 from mcplain.i18n import Translator
-from mcplain.models import Finding, UrlKind
+from mcplain.models import Finding, GrayCase, UrlKind
 
 
 def python_network(tmp_path: Path, source: str) -> list[Finding]:
@@ -403,9 +403,10 @@ def create_server() -> MCPServer:
 
 
 def test_open_network_stays_off_when_the_base_address_fixes_the_site(fixtures: Path) -> None:
-    """A client built with a fixed base address, given to a helper that adds the AI number to a written path: no O01"""
+    """A client with a fixed base address: no O01, but gray since 0.9.1, as MCPlain does not see what calls create_server"""
 
     result = analyze_directory(fixtures / "rules" / "O01" / "fixed_base_parameter")
+    assert result.verdict.gray_case is GrayCase.UNLINKED_CODE
     assert [alert.rule for alert in result.verdict.alerts if alert.rule == "O01"] == []
     [tool] = result.servers[0].tools
     [request] = [finding for finding in tool.findings if finding.detail == "httpx.AsyncClient.get"]

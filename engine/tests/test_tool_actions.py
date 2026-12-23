@@ -186,7 +186,7 @@ def unreadable(result: AnalysisResult) -> list[Tool]:
 
 
 ALL_FORMS = forms()
-PLAIN_KINDS = ("green", "orange", "unread", "no")
+PLAIN_KINDS = ("green", "orange", "unread", "no", "unlinked")
 
 
 def test_every_form_has_a_fixture() -> None:

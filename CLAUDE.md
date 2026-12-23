@@ -182,6 +182,10 @@ language, never because of its name; when in doubt, keep the gap. The code of an
 Every form has a fixture in `engine/tests/fixtures/tool_actions/` (`green_*` and `orange_*` are the witnesses), checked by
 `engine/tests/test_tool_actions.py`, which also refuses a silent tool in any public fixture.
 
+A server is never green when its own code, embedded libraries included, holds a capability that lights a lamp and that the engine
+linked to no tool, no startup and no install (`never_called`): gray case `unlinked_code`, one line per server in the coverage. This is a
+condition of green only: it changes no lamp, no rule, no orange and no red. Tests: `engine/tests/test_unlinked_code.py`.
+
 ## Commits and push
 
 In this repository only, Claude may commit and push to `origin`, branch `main`.

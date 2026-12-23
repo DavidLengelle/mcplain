@@ -5,7 +5,8 @@ import json
 import re
 from typing import Any
 
-from mcplain.models import AnalysisResult, LocationKind, ServerAnalysis, Tool
+from mcplain.models import AnalysisResult, LocationKind, ServerAnalysis, Tool, VerdictColor
+from mcplain.verdict import UNLINKED_CAVEAT
 
 MAX_FORM_TOOLS = 60
 MAX_TOOL_NAME_CHARS = 40
@@ -96,6 +97,13 @@ def not_followed(tool: Tool) -> bool:
     return bool(tool.gaps) or tool.location_kind is not LocationKind.SERVER_CODE
 
 
+def use_not_found(result: AnalysisResult) -> bool:
+    """Tell whether the verdict is gray with sensitive code in the server and no use found for it"""
+
+    verdict = result.verdict
+    return verdict is not None and verdict.color is VerdictColor.GRAY and UNLINKED_CAVEAT in verdict.reasons
+
+
 def unknown_lamps(everything: bool, network: bool) -> frozenset[str]:
     """Return the lamps whose off state means unknown: all of them, the internet lamp only, or none"""
 
@@ -125,7 +133,7 @@ def build_form(result: AnalysisResult) -> dict[str, Any] | None:
     server = first_server(result)
     if server is None or not server.tools:
         return None
-    partial = read_in_part(result, server)
+    partial = read_in_part(result, server) or use_not_found(result)
     network = bool(server.network_not_followed)
     taken: set[str] = set()
     tools = []

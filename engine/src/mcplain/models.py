@@ -464,12 +464,14 @@ class GrayCase(StrEnum):
     INCOMPLETE_TRACKING = "incomplete_tracking"
     DYNAMIC_DESCRIPTIONS = "dynamic_descriptions"
     NETWORK_UNRESOLVED = "network_unresolved"
+    UNLINKED_CODE = "unlinked_code"
 
 
 class CoverageKind(StrEnum):
     """Class that lists what part of a server could not be checked"""
 
     CALL = "call"
+    CODE = "code"
     DESCRIPTION = "description"
     FILE = "file"
     NETWORK = "network"
@@ -486,6 +488,7 @@ class CoverageItem(BaseModel):
     line: int | None = None
     snippet: str | None = None
     cause: UnresolvedCause | None = None
+    count: int | None = None
 
 
 class Coverage(BaseModel):

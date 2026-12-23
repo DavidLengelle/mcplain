@@ -1,0 +1,6 @@
+color = "gray"
+accept = ["gray"]
+rules = []
+gray_case = "unlinked_code"
+style = "JavaScript, a calculator published as one file with a small library inside, which can go on the Internet and is not used."
+tests = "Known false positive: a comment is not enough to leave the code of an embedded library out of the conditions of green. Gray, never green."

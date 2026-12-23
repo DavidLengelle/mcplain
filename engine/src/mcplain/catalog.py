@@ -14,7 +14,7 @@ from mcplain.verdict import DEFAULT_REGISTRY, RULES_VERSION
 
 FIXTURES_ROOT = "engine/tests/fixtures"
 FIXTURE_CASES = "positive, near_miss, false_positive"
-GREEN_CONDITIONS: tuple[str, ...] = ("no_alert", "status", "read", "followed", "network")
+GREEN_CONDITIONS: tuple[str, ...] = ("no_alert", "status", "read", "followed", "network", "unlinked")
 GREEN_EXCEPTIONS: tuple[str, ...] = ("except", "types", "type_check", "unused", "not_network", "offline_parts")
 
 

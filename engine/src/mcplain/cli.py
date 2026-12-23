@@ -704,7 +704,7 @@ def _render_coverage(coverage: Coverage, color: VerdictColor, t: Translator, lin
             parts.append(_safe(item.name))
         if place:
             parts.append(place)
-        lines.append(f"{INDENT}{INDENT}- {' '.join(parts)}{t('cli.separator')}{t(f'coverage.reason.{item.reason}')}")
+        lines.append(f"{INDENT}{INDENT}- {' '.join(parts)}{t('cli.separator')}{t(f'coverage.reason.{item.reason}', count=item.count)}")
     hidden = coverage.not_checked_count - len(coverage.not_checked)
     if hidden > 0:
         lines.append(f"{INDENT}{INDENT}{t('coverage.more', count=hidden)}")

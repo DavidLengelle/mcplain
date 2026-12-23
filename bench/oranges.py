@@ -41,6 +41,7 @@ READING_REASONS: frozenset[str] = frozenset(
         "caveat.incomplete_tracking",
         "caveat.dynamic_descriptions",
         "caveat.network_unresolved",
+        "caveat.unlinked_code",
     }
 )
 STATUS_PREFIX = "status."
