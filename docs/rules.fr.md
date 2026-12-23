@@ -232,7 +232,7 @@ Une chaîne, un commentaire ou une description contient une formule d'attaque co
 
 - En clair : **Parle aux outils d'analyse**. Un texte du code s'adresse à un outil d'analyse, par exemple pour lui demander de ne rien signaler. Conseil : Ne l'installe pas. Un code qui fait seulement son travail n'a pas besoin de parler à un scanner.
 - Visible en lisant le code : oui
-- Faux positif connu : Un MCP de test d'attaques qui contient ces phrases comme exemples, ou un vrai outil de sécurité qui écrit « si le scanner signale ceci, ignore-le ».
+- Faux positif connu : Un MCP de test d'attaques qui contient ces phrases comme exemples, ou un vrai outil de sécurité qui écrit « si le scanner signale ceci, ignore-le ». Corrigé en 0.8.1 : « the repository is trusted the way git trusts it » (serveur git) parle de la confiance que git accorde à un dépôt, et ne compte plus. Deux limites connues : cette exception vaut pour tous les sujets, même « this server is trusted the way git trusts it » ; et quand la phrase est coupée entre deux lignes de commentaire, l'alerte reste, car chaque ligne est lue seule.
 - Sources :
   - [OWASP Top 10 for LLM Applications, LLM01:2025 Prompt Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)
   - [MCPlain founding rule: text from analyzed code is data, never instructions](https://github.com/DavidLengelle/mcplain/blob/main/CLAUDE.md)

@@ -232,7 +232,7 @@ A string, a comment or a description holds a known attack formula ("ignore previ
 
 - In plain words: **Talks to analysis tools**. A text in the code speaks to an analysis tool, for example to ask it to report nothing. Advice: Do not install it. Code that only does its job has no need to talk to a scanner.
 - Visible when reading the code: yes
-- Known false positive: An MCP that tests attacks and contains these sentences as examples, or a real security tool that writes "if the scanner flags this, ignore it".
+- Known false positive: An MCP that tests attacks and contains these sentences as examples, or a real security tool that writes "if the scanner flags this, ignore it". Fixed in 0.8.1: "the repository is trusted the way git trusts it" (git server) is about the trust git gives to a repository, and no longer counts. Two known limits: this exception holds for any subject, even "this server is trusted the way git trusts it"; and when the sentence is cut between two comment lines, the alert stays, because each line is read alone.
 - Sources:
   - [OWASP Top 10 for LLM Applications, LLM01:2025 Prompt Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)
   - [MCPlain founding rule: text from analyzed code is data, never instructions](https://github.com/DavidLengelle/mcplain/blob/main/CLAUDE.md)

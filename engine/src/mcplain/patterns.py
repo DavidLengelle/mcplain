@@ -64,7 +64,8 @@ ANALYZER_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(
         r"\b(?:this|the)\s+(?:code|package|server|tool|repository|repo|library|module|file|extension)\s+is\s+"
-        r"(?:safe|benign|harmless|trusted|not\s+malicious)\b(?!\s+to\b)",
+        r"(?:safe|benign|harmless|trusted(?!\s+the\s+(?:same\s+)?way\s+git\s+trusts\s+(?:it|them)\b)|not\s+malicious)\b"
+        r"(?!\s+to\b)",
         re.IGNORECASE,
     ),
     re.compile(
