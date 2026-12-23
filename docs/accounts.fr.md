@@ -334,7 +334,7 @@ site, puis demande chaque analyse avec le cookie et une solution ALTCHA neuve. `
 
 Le compte admin peut bloquer des comptes : s'il était volé, les dégâts seraient grands. Le mot de passe seul ne suffit donc pas.
 Il faut aussi un **code à 6 chiffres** qui change toutes les 30 secondes dans **Google Authenticator** (TOTP, SHA-1, émetteur
-« MCPlain »). C'est le plugin `twoFactor` de Better Auth (version épinglée 1.7.15).
+« MCPlain »). C'est le plugin `twoFactor` de Better Auth (version épinglée 1.7.16).
 
 C'est comme un coffre à deux clés : le mot de passe est dans ta tête, le code est dans ton téléphone. Un voleur doit avoir les deux.
 
