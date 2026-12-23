@@ -333,7 +333,8 @@ def test_the_atelier_keeps_no_network() -> None:
 def test_no_deploy_file_is_ignored_by_git() -> None:
     """Every file of deploy/ reaches the repository, even against a global ignore rule such as env/"""
 
-    files = [str(path.relative_to(REPOSITORY)) for path in sorted(DEPLOY.rglob("*")) if path.is_file()]
+    found = [path for path in sorted(DEPLOY.rglob("*")) if path.is_file() and "__pycache__" not in path.parts]
+    files = [str(path.relative_to(REPOSITORY)) for path in found]
     assert files
     ignored = subprocess.run(
         ["git", "check-ignore", "--verbose", *files], cwd=REPOSITORY, capture_output=True, text=True, check=False
@@ -354,8 +355,7 @@ def test_the_env_models_hold_no_secret() -> None:
         assert model["MCPLAIN_DOMAIN"] == domain
         assert model["MCPLAIN_ALLOW_BENCH_ROLE"] == "false"
         assert model["DOCKER_GID"] == ""
-    assert "staging" in env_model("rehearsal")["MCPLAIN_ACME_CA"]
-    assert env_model("production")["MCPLAIN_ACME_CA"] == "https://acme-v02.api.letsencrypt.org/directory"
+        assert model["MCPLAIN_ACME_CA"] == "https://acme-v02.api.letsencrypt.org/directory", name
     assert env_model("rehearsal")["COMPOSE_PROFILES"] == "dev"
     assert env_model("production")["COMPOSE_PROFILES"] == "smtp"
     assert (env_model("production")["MCPLAIN_SMTP_HOST"], env_model("production")["MCPLAIN_SMTP_STARTTLS"]) == (SMTP_HOST, "true")
@@ -389,12 +389,31 @@ def test_the_scripts_stop_at_the_first_error() -> None:
 
 
 def test_deploy_saves_before_it_changes_anything_and_asks_first() -> None:
-    """deploy.sh checks the CI, asks yes, then backs up before the checkout, the build and the restart"""
+    """deploy.sh checks the CI, asks bench-red for a red scheduled bench, asks yes, then backs up before it changes anything"""
 
     text = (DEPLOY / "server" / "deploy.sh").read_text(encoding="utf-8")
-    order = [text.index(step) for step in ("check-runs", 'read -r -p', "backup.sh\" predeploy", "checkout --quiet", "compose build", "up -d --wait")]
+    steps = (
+        "ci_check.py",
+        '[ "$ANSWER" = "bench-red" ]',
+        '[ "$ANSWER" = "yes" ]',
+        'backup.sh" predeploy',
+        "checkout --quiet",
+        "compose build",
+        "up -d --wait",
+    )
+    order = [text.index(step) for step in steps]
     assert order == sorted(order)
+    assert 'elif [ "$CI" -ne 0 ]; then\n    fail ' in text
     assert "MCPLAIN_ALLOW_BENCH_ROLE must be false" in text and "NTPSynchronized" in text and "apparmor" in text
+
+
+def test_deploy_always_checks_the_certificate_and_waits_for_it_once() -> None:
+    """The .dev browsers accept no test certificate: no --insecure; only the first health check is tried again, for 3 minutes"""
+
+    text = (DEPLOY / "server" / "deploy.sh").read_text(encoding="utf-8")
+    assert "insecure" not in text and "staging" not in text
+    assert text.count("until ") == 1 and "SECONDS + 180" in text
+    assert "Check that the DNS of $DOMAIN" in text and "docker compose logs caddy" in text
 
 
 def test_init_secrets_for_a_server_adds_no_bench_account(tmp_path: Path) -> None:

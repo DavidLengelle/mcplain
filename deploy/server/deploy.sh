@@ -8,8 +8,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ENV_FILE="$ROOT/.env"
-CHECK_RUNS="https://api.github.com/repos/DavidLengelle/mcplain/commits"
-REQUIRED_CHECKS="engine api web auth postgres-roles atelier-image"
 OVERLAY="compose.yaml:deploy/compose.prod.yaml"
 LOG_FILE="$HOME/mcplain-deploys.log"
 
@@ -46,18 +44,14 @@ say "2/7 the commit and its CI"
 git fetch --quiet origin main
 git cat-file -e "$SHA^{commit}" 2>/dev/null || fail "unknown commit $SHA"
 git merge-base --is-ancestor "$SHA" origin/main || fail "$SHA is not on main"
-curl -fsS --max-time 30 -H "Accept: application/vnd.github+json" "$CHECK_RUNS/$SHA/check-runs?per_page=100" \
-    | REQUIRED="$REQUIRED_CHECKS" python3 -I -c '
-import json, os, sys
-seen = {}
-for run in json.load(sys.stdin)["check_runs"]:
-    seen.setdefault(run["name"], []).append(run["conclusion"])
-missing = [name for name in os.environ["REQUIRED"].split() if name not in seen]
-red = sorted(name for name, results in seen.items() if any(result not in ("success", "skipped", "neutral") for result in results))
-if missing or red:
-    print("CI not green: missing " + ", ".join(missing) + "; not successful " + ", ".join(red), file=sys.stderr)
-    sys.exit(1)
-' || fail "the CI of $SHA is not green: nothing was changed"
+CI=0
+git rev-list --first-parent "$SHA" | python3 -I "$ROOT/deploy/server/ci_check.py" "$SHA" || CI=$?
+if [ "$CI" -eq 3 ]; then
+    read -r -p "deploy: a scheduled or manual bench is red (see above); type bench-red to go on anyway: " ANSWER
+    [ "$ANSWER" = "bench-red" ] || fail "stopped: nothing was changed"
+elif [ "$CI" -ne 0 ]; then
+    fail "the CI does not allow $SHA: nothing was changed"
+fi
 
 CURRENT="$(git rev-parse HEAD)"
 say "now: $CURRENT"
@@ -91,10 +85,13 @@ docker compose up -d --wait --remove-orphans $SERVICES
 
 say "7/7 health"
 CURL=(curl -fsS --max-time 20 --resolve "$DOMAIN:443:127.0.0.1" --resolve "$DOMAIN:80:127.0.0.1")
-if [[ "$(env_value MCPLAIN_ACME_CA)" == *staging* ]]; then
-    CURL+=(--insecure)
-fi
-"${CURL[@]}" -o /dev/null "https://$DOMAIN/api/health" || fail "https://$DOMAIN/api/health does not answer"
+HEALTH_LIMIT=$((SECONDS + 180))
+until "${CURL[@]}" -o /dev/null "https://$DOMAIN/api/health"; do
+    [ $((SECONDS + 25)) -le "$HEALTH_LIMIT" ] || fail "https://$DOMAIN/api/health does not answer after 3 minutes. \
+Check that the DNS of $DOMAIN leads to this server, then read: docker compose logs caddy"
+    say "no answer yet (Caddy may still be getting its certificate): next try in 5 seconds"
+    sleep 5
+done
 "${CURL[@]}" -o /dev/null "https://$DOMAIN/" || fail "https://$DOMAIN/ does not answer"
 [ "$("${CURL[@]}" -o /dev/null -w '%{http_code}' "http://$DOMAIN/" || true)" = "308" ] || fail "http:// does not lead to https://"
 [ "$("${CURL[@]}" -o /dev/null -w '%{http_code}' -X POST "https://$DOMAIN/umami/api/websites" || true)" = "404" ] \
