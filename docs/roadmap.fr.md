@@ -469,6 +469,19 @@ par pièce.
    `deploy.sh` : c'est le premier vrai exercice de mise à jour.
 3. La production, puis la séance « faire reculer le gris ».
 
+### À faire dans la séance « faire reculer le gris »
+
+Trois tests réseau du moteur (`cd engine && uv run pytest -m network`, `engine/tests/test_network.py`) échouent depuis le
+23 décembre 2026. Ils échouaient déjà sur le commit `6aabc9a`, avant la séance 12 bis : ils lisent la dernière version publiée de deux
+paquets, et ces paquets ont changé le 18 décembre. La CI ne lance pas ces tests. Les deux serveurs restent orange.
+
+- [ ] `test_real_fetch_tool_reaches_the_network_through_fetch_url` : dans `mcp-server-fetch` 2026.12.18, `fetch_url` n'appelle plus le
+      réseau elle-même, elle passe par une nouvelle fonction, `stream_get`. Le test attend une chaîne d'appels réduite à `fetch_url`.
+- [ ] `test_fetch_is_orange_by_open_network` : même cause. O01 est bien là, mais elle cite `stream_get` au lieu de `fetch_url`.
+- [ ] `test_real_filesystem_tools_all_show_capabilities` : `server-filesystem` 2.5.0 ajoute `delete_file` et `delete_directory`. Leur
+      action est donnée par le résultat d'un appel (`deleteHandler("file")`), que le moteur ne suit pas. Ces deux outils s'affichent
+      donc sans capacité et sans zone d'ombre signalée. Ici, c'est le moteur qu'il faut corriger, pas seulement le test.
+
 À surveiller pendant la répétition :
 
 - Le résolveur Quad9 des relais de sortie : le réseau du poste de dev refuse les requêtes DNS directes vers Quad9 (réponse
