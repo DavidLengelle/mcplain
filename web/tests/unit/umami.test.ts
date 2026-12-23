@@ -13,8 +13,8 @@ import { cleanPath, cleanSend, forwardedHeaders, isHiddenPath, normalizeAddress,
 const SITE = "b59e9c65-ae32-47f1-8400-119fcf4861c4";
 const REPORT = "5b0c6f2e-8d3a-4c1b-9e7f-0a1b2c3d4e5f";
 const ORIGIN = "http://localhost:3000";
-const FIXTURE = join(process.cwd(), "tests", "fixtures", "umami-script-3.4.1.js");
-const FIXTURE_SHA256 = "654f12c7548be726eba5b71d5ef8bffc2a41a39a0053e2a49a847869ccd7ac3f";
+const FIXTURE = join(process.cwd(), "tests", "fixtures", "umami-script-3.5.1.js");
+const FIXTURE_SHA256 = "8c5e17520ac5466715840b532e861f07813f2eda6273ad1a3aaedbfde68eefa3";
 
 type Sent = { url: string; init: RequestInit };
 
@@ -126,6 +126,8 @@ describe("the body sent to Umami", () => {
     }
     expect(cleanSend(pageview({ website: "00000000-0000-4000-8000-000000000000" }), SITE, ORIGIN)).toBeNull();
     expect(cleanSend({ ...pageview(), type: "identify" }, SITE, ORIGIN)).toBeNull();
+    expect(cleanSend({ ...pageview(), type: "error" }, SITE, ORIGIN)).toBeNull();
+    expect(cleanSend({ ...pageview(), type: "performance" }, SITE, ORIGIN)).toBeNull();
     expect(cleanSend(pageview({ name: "click" }), SITE, ORIGIN)).toBeNull();
     expect(cleanSend(pageview({ data: { a: 1 } }), SITE, ORIGIN)).toBeNull();
     expect(cleanSend(pageview({ url: 42 }), SITE, ORIGIN)).toBeNull();
@@ -188,6 +190,7 @@ describe("the relay of the website", () => {
     expect((await send.POST(lying)).status).toBe(413);
     expect((await send.POST(post("{not json"))).status).toBe(400);
     expect((await send.POST(post(JSON.stringify(pageview({ url: "/fr/admin" }))))).status).toBe(400);
+    expect((await send.POST(post(JSON.stringify({ ...pageview({ message: "test only", stack: "" }), type: "error" })))).status).toBe(400);
     expect(sent).toHaveLength(0);
   });
 
@@ -230,6 +233,8 @@ describe("the guard of the browser", () => {
       expect(guard("event", page(url))).toBeNull();
     }
     expect(guard("identify", page("/"))).toBeNull();
+    expect(guard("error", { ...page("/"), message: "test only", stack: "" })).toBeNull();
+    expect(guard("performance", page("/"))).toBeNull();
     expect(guard("event", { ...page("/"), name: "click" })).toBeNull();
     Object.defineProperty(window.navigator, "globalPrivacyControl", { value: true, configurable: true });
     expect(guard("event", page("/"))).toBeNull();
@@ -237,7 +242,7 @@ describe("the guard of the browser", () => {
   });
 });
 
-describe("the copy of the tracker script of Umami 3.4.1", () => {
+describe("the copy of the tracker script of Umami 3.5.1", () => {
   it("is the one of the pinned image, and it never writes a cookie nor the browser storage", () => {
     const content = readFileSync(FIXTURE);
     expect(createHash("sha256").update(content).digest("hex")).toBe(FIXTURE_SHA256);
@@ -246,5 +251,6 @@ describe("the copy of the tracker script of Umami 3.4.1", () => {
     expect(text).not.toContain("setItem");
     expect(text).toContain("before-send");
     expect(text).toContain("do-not-track");
+    expect(text).toContain('t("error",e)');
   });
 });

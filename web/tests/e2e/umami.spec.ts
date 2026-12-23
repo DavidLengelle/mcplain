@@ -81,6 +81,64 @@ test("a move inside the site is counted with the previous page cleaned as referr
   await context.close();
 });
 
+test("a step back and a step forward are counted once each, with the fields of any other page view", async ({ browser, request }) => {
+  const { context, page, agent } = await visitor(browser);
+  await page.goto("/fr");
+  await expect.poll(async () => (await records(request, agent)).length, { timeout: 10_000 }).toBe(1);
+  await page.locator('footer a[href="/fr/privacy"]').click();
+  await expect(page.locator("[data-privacy]")).toBeVisible();
+  await expect.poll(async () => (await records(request, agent)).length, { timeout: 10_000 }).toBe(2);
+  await page.goBack();
+  await expect(page.locator("[data-privacy]")).toHaveCount(0);
+  await page.waitForTimeout(QUIET_MILLISECONDS);
+  await page.goForward();
+  await expect(page.locator("[data-privacy]")).toBeVisible();
+  await page.waitForTimeout(QUIET_MILLISECONDS);
+  const all = await records(request, agent);
+  expect(all.map((record) => record.body.payload.url)).toEqual(["/fr", "/fr/privacy", "/fr", "/fr/privacy"]);
+  expect(all.map((record) => record.body.payload.referrer)).toEqual([undefined, "/fr", "/fr/privacy", "/fr"]);
+  const fields = (record: Recorded | undefined) => Object.keys(record?.body.payload ?? {}).sort();
+  expect(fields(all[2])).toEqual(fields(all[1]));
+  expect(fields(all[3])).toEqual(fields(all[1]));
+  expect(all.every((record) => record.body.type === "event")).toBe(true);
+  await context.close();
+});
+
+test("an error of the browser never leaves it, even with the error tracking of Umami turned on", async ({ browser, request }) => {
+  const { context, page, agent, sent } = await visitor(browser, "window.umamiConfig = { errors: true };");
+  await page.goto("/fr");
+  await expect.poll(async () => (await records(request, agent)).length, { timeout: 10_000 }).toBe(1);
+  await page.evaluate(() => {
+    const site = window as unknown as { mcplainUmamiBeforeSend: (type: string, payload: unknown) => unknown; askedTypes: string[] };
+    const guard = site.mcplainUmamiBeforeSend;
+    site.askedTypes = [];
+    site.mcplainUmamiBeforeSend = (type, payload) => {
+      site.askedTypes.push(type);
+      return guard(type, payload);
+    };
+    window.dispatchEvent(new ErrorEvent("error", { message: "test only", error: new Error("test only") }));
+    void Promise.reject(new Error("another test only"));
+    const tracker = (window as unknown as { umami: { captureException: (error: Error) => void } }).umami;
+    tracker.captureException(new Error("a third test only"));
+  });
+  await page.waitForTimeout(QUIET_MILLISECONDS);
+  const asked = await page.evaluate(() => (window as unknown as { askedTypes: string[] }).askedTypes);
+  expect(asked).toContain("error");
+  expect(sent).toHaveLength(1);
+  expect((await records(request, agent)).map((record) => record.body.type)).toEqual(["event"]);
+  await context.close();
+});
+
+test("the relay refuses an error event of Umami", async ({ request }) => {
+  const agent = `mcplain-e2e-${randomUUID()}`;
+  const answer = await request.post("/umami/api/send", {
+    headers: { "Content-Type": "application/json", "User-Agent": agent },
+    data: JSON.stringify({ type: "error", payload: { version: 1, website: TEST_WEBSITE_ID, name: "Error", message: "test only", stack: "", url: "/fr" } }),
+  });
+  expect(answer.status()).toBe(400);
+  expect(await records(request, agent)).toEqual([]);
+});
+
 test("nothing is sent from the admin page nor from the account pages, even after a visit of the site", async ({ browser, request }) => {
   const { context, page, agent, sent } = await visitor(browser);
   await page.goto("/fr");

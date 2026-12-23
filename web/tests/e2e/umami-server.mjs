@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
-const SCRIPT = new URL("../fixtures/umami-script-3.4.1.js", import.meta.url);
+const SCRIPT = new URL("../fixtures/umami-script-3.5.1.js", import.meta.url);
 const BODY_LIMIT = 65536;
 const port = Number(process.argv[2]);
 const records = [];

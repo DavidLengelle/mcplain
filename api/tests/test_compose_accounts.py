@@ -19,7 +19,7 @@ SECRET_OWNERS: dict[str, set[str]] = {
     "MCPLAIN_UMAMI_APP_SECRET": {"umami"},
     "MCPLAIN_UMAMI_TWO_FACTOR_KEY": {"umami"},
 }
-UMAMI_IMAGE = "ghcr.io/umami-software/umami:3.4.1@sha256:e69d1a7932e9dab0fc523edc7be1f3a53f3c261f57856fc2167ae74a8fc022e8"
+UMAMI_IMAGE = "ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0"
 WEBSITE_SETTINGS: frozenset[str] = frozenset({"MCPLAIN_WEB_PORT", "MCPLAIN_UMAMI_WEBSITE_ID", "MCPLAIN_TRUSTED_PROXY_HOPS"})
 CLOSED_SERVICES: tuple[str, ...] = ("guichet", "facteur", "migrate", "mailpit")
 DEVELOPMENT_ONLY = "mailpit"
@@ -172,7 +172,7 @@ def test_the_api_reads_the_fuses_of_the_writer_but_never_its_key() -> None:
 
 
 def test_umami_is_pinned_closed_and_published_on_localhost_only() -> None:
-    """Umami 3.4.1 pinned by tag and digest, read-only, no capability, its dashboard on 127.0.0.1 only, never a dependency"""
+    """Umami 3.5.1 pinned by tag and digest, read-only, no capability, its dashboard on 127.0.0.1 only, never a dependency"""
 
     services = compose_services()
     block = uncommented(services["umami"])

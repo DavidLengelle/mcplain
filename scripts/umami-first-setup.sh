@@ -134,4 +134,4 @@ fi
 
 echo "umami-first-setup: website $DOMAIN tracked, its public id $WEBSITE is in .env (MCPLAIN_UMAMI_WEBSITE_ID)."
 echo "umami-first-setup: now run: docker compose up -d web"
-echo "umami-first-setup: then open $BASE, sign in as admin and turn on the two-factor check (Settings, Profile)."
+echo "umami-first-setup: then open $BASE, sign in as admin and turn on the two-factor check (Settings, Security)."

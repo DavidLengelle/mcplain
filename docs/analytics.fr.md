@@ -12,11 +12,12 @@ Umami est un outil libre (licence MIT) de mesure d'audience. MCPlain l'installe 
 site : aucune donnée ne part chez une autre entreprise. Image officielle, épinglée par étiquette **et** par empreinte :
 
 ```
-ghcr.io/umami-software/umami:3.4.1@sha256:e69d1a7932e9dab0fc523edc7be1f3a53f3c261f57856fc2167ae74a8fc022e8
+ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
 ```
 
-La 3.4.1 est un correctif de sécurité (Next.js 16.4.2, Node 22.23.4). L'empreinte est celle de l'index multi-plateforme
-(amd64 et arm64) lu sur ghcr.io le 24 novembre 2026. Le tableau d'Umami n'est **jamais public**.
+La 3.5.1 contient Next.js 16.4.6 et Node 22.23.5. L'empreinte est celle de l'index multi-plateforme (amd64 et arm64) lu sur
+ghcr.io le 23 décembre 2026. Le tableau d'Umami n'est **jamais public** : c'est important, car le Next.js embarqué dans cette
+image a encore des failles connues, corrigées dans la 16.5. Le relais du site ne laisse passer que deux chemins (section 4).
 
 ## 2. Ce qui est compté, et ce qui ne l'est jamais
 
@@ -71,7 +72,7 @@ Pour `POST /umami/api/send` (`web/src/app/umami/api/send/route.ts`, logique dans
 - **JSON seulement** (sinon 415), **8 Ko au plus** (sinon 413), sans envoyer quoi que ce soit à Umami.
 - Le corps est **reconstruit** : une vue de page (`type: "event"`) du site suivi, avec seulement `website`, `url`, `referrer`,
   `hostname`, `language`, `screen`, `title`. Les chemins sont nettoyés (`[id]`), un référent extérieur est réduit à son origine.
-  Tout le reste est jeté, en particulier `ip` et `userAgent` : Umami 3.4.1 accepte ces deux champs dans le corps **et les préfère
+  Tout le reste est jeté, en particulier `ip` et `userAgent` : Umami 3.5.1 accepte ces deux champs dans le corps **et les préfère
   aux en-têtes**, un visiteur pourrait donc s'inventer une adresse. Une page `/admin` ou `/account` est refusée.
 - Les en-têtes sont **reconstruits de zéro** : `Content-Type`, `User-Agent` du visiteur, le jeton `x-umami-cache` d'Umami, et
   `x-mcplain-visitor-ip`. Aucun autre en-tête d'adresse (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`, `Forwarded`…) ne
@@ -86,12 +87,16 @@ Pour `POST /umami/api/send` (`web/src/app/umami/api/send/route.ts`, logique dans
 Dans le gabarit des pages (`web/src/app/[locale]/layout.tsx`), seulement si `MCPLAIN_UMAMI_WEBSITE_ID` est réglé :
 
 1. `public/umami-guard.js`, chargé avant tout avec le nonce de la CSP, comme `theme.js`. Il définit
-   `window.mcplainUmamiBeforeSend`, que le script d'Umami appelle avant chaque envoi (option `data-before-send` de la 3.4.1) : il
-   nettoie le chemin, réduit le référent, et **annule** l'envoi sur `/admin`, `/account`, une autre page que le site, un événement
-   personnalisé, ou avec Global Privacy Control.
+   `window.mcplainUmamiBeforeSend`, que le script d'Umami appelle avant chaque envoi (option `data-before-send`) : il nettoie le
+   chemin, réduit le référent, et **annule** l'envoi sur `/admin`, `/account`, une autre page que le site, un événement
+   personnalisé, une erreur du navigateur, ou avec Global Privacy Control.
 2. `/umami/script.js` avec `data-website-id`, `data-host-url="/umami"`, `data-before-send`, `data-do-not-track="true"`,
    `data-exclude-search="true"` et `data-exclude-hash="true"`. Noms par défaut d'Umami : aucun contournement des bloqueurs de
    publicité.
+
+**Le suivi des erreurs d'Umami 3.5 reste éteint** : il faudrait `data-errors="true"` dans la balise, et MCPlain ne le met pas. Même
+allumé de force dans un navigateur, rien ne part : le garde-fou refuse le type `error`, et le relais répond 400. Une page revue avec
+les flèches « retour » et « avance » du navigateur est comptée une fois, comme avant, avec les mêmes champs.
 
 **La CSP ne change pas** : le script vient du même site et reçoit le nonce ; `connect-src 'self'` couvre `/umami/api/send`. Seul
 le filtre de `web/src/proxy.ts` exclut désormais `/umami`, pour que next-intl ne le transforme pas en `/en/umami/…`.
@@ -135,7 +140,8 @@ machine). Le script :
 4. crée le site suivi (ou reprend celui qui existe) et écrit son identifiant public `MCPLAIN_UMAMI_WEBSITE_ID` dans `.env`.
 
 Ensuite : `docker compose up -d web`, puis ouvre le tableau et **active la double authentification d'Umami à la main**
-(réglages du profil). Il faut des codes de secours rangés comme ceux de l'admin de MCPlain.
+(Settings, puis Security ; jusqu'à la 3.4 c'était Settings, Profile). Le mot de passe se change au même endroit. Il faut des
+codes de secours rangés comme ceux de l'admin de MCPlain.
 
 ## 8. Le tableau sur le VPS : par tunnel SSH seulement
 
@@ -152,11 +158,11 @@ d'autre ne peut y passer. Ferme-le (Ctrl+C) quand tu as fini. **Jamais** de port
 
 - `cd web && pnpm test` (`umami.test.ts`) : chemins nettoyés, pages cachées, adresse lue depuis la droite, IPv6 /64, corps
   reconstruit, en-têtes reconstruits et adresse écrasée, 404, 413, 415, la fonction `before-send` du navigateur, et l'empreinte
-  sha256 de la copie du script 3.4.1.
-- `cd web && pnpm test:e2e` (`umami.spec.ts`) : un **faux Umami** (`tests/e2e/umami-server.mjs`) sert la vraie copie du script 3.4.1
-  (`tests/fixtures/umami-script-3.4.1.js`, licence MIT à côté ; elle ne sert qu'aux tests et n'est jamais servie aux visiteurs) et
+  sha256 de la copie du script 3.5.1.
+- `cd web && pnpm test:e2e` (`umami.spec.ts`) : un **faux Umami** (`tests/e2e/umami-server.mjs`) sert la vraie copie du script 3.5.1
+  (`tests/fixtures/umami-script-3.5.1.js`, licence MIT à côté ; elle ne sert qu'aux tests et n'est jamais servie aux visiteurs) et
   note ce qu'il reçoit : chemin de rapport normalisé, aucun cookie ni stockage, rien depuis `/admin` et `/account`, rien avec Do Not
-  Track ni Global Privacy Control, seulement deux chemins sous `/umami`, en-tête d'adresse écrasé. Le banc n'est pas alourdi : la CI
+  Track ni Global Privacy Control, aucune erreur du navigateur, seulement deux chemins sous `/umami`, en-tête d'adresse écrasé. Le banc n'est pas alourdi : la CI
   du banc ne démarre pas Umami.
 - `cd web && pnpm test:stack` (`stack/umami.spec.ts`) : avec le **vrai** Umami de la pile jetable (réglé par le script), une
   visite de rapport est rangée sous `/fr/analyses/[id]`, sans paramètre, rien depuis `/admin`, aucun cookie d'Umami ; avec Do Not
