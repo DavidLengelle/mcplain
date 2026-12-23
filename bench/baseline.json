@@ -1,18 +1,18 @@
 {
-  "engine_version": "0.8.0",
-  "date": "2026-11-25T21:45:11+00:00",
-  "source": "2026-11-25-engine-0.8.0.json",
+  "engine_version": "0.8.1",
+  "date": "2026-12-23T16:21:58+00:00",
+  "source": "2026-12-23-engine-0.8.1.json",
   "reds_left_out": 0,
   "servers": {
     "fetch": {
       "color": "orange",
       "gray_case": null,
-      "version": "2026.11.18"
+      "version": "2026.12.18"
     },
     "filesystem": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.4.0"
+      "version": "2.5.0"
     },
     "github-go": {
       "color": "gray",
@@ -22,32 +22,32 @@
     "time": {
       "color": "green",
       "gray_case": null,
-      "version": "2026.11.18"
+      "version": "2026.12.18"
     },
     "git": {
       "color": "orange",
       "gray_case": null,
-      "version": "2026.11.18"
+      "version": "2026.12.18"
     },
     "everything": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.3.1"
+      "version": "2.5.0"
     },
     "memory": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.2.1"
+      "version": "2.2.4"
     },
     "sequential-thinking": {
       "color": "gray",
       "gray_case": "incomplete_tracking",
-      "version": "2.2.0"
+      "version": "2.2.2"
     },
     "pdf": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.0.4"
+      "version": "2.2.0"
     },
     "github-archived": {
       "color": "orange",
@@ -87,42 +87,42 @@
     "notion": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.6.1"
+      "version": "2.7.0"
     },
     "azure-devops": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.11.0"
+      "version": "2.11.1"
     },
     "sentry": {
       "color": "gray",
       "gray_case": "no_tools_found",
-      "version": "0.51.0"
+      "version": "4.9.0"
     },
     "supabase": {
       "color": "orange",
       "gray_case": null,
-      "version": "0.19.0"
+      "version": "0.23.0"
     },
     "context7": {
       "color": "orange",
       "gray_case": null,
-      "version": "4.8.0"
+      "version": "4.9.19"
     },
     "chrome-devtools": {
       "color": "gray",
       "gray_case": "no_tools_found",
-      "version": "1.14.0"
+      "version": "1.17.0"
     },
     "playwright": {
       "color": "gray",
       "gray_case": "not_a_server",
-      "version": "0.0.86"
+      "version": "0.0.88"
     },
     "firecrawl": {
       "color": "orange",
       "gray_case": null,
-      "version": "3.41.0"
+      "version": "3.47.0"
     },
     "gcloud": {
       "color": "orange",
@@ -137,7 +137,7 @@
     "mongodb": {
       "color": "gray",
       "gray_case": "no_tools_found",
-      "version": "3.4.0"
+      "version": "3.6.0"
     },
     "stripe": {
       "color": "orange",
@@ -147,22 +147,22 @@
     "next-devtools": {
       "color": "orange",
       "gray_case": null,
-      "version": "0.4.0"
+      "version": "0.4.2"
     },
     "hostinger": {
       "color": "orange",
       "gray_case": null,
-      "version": "4.23.1"
+      "version": "7.3.0"
     },
     "storybook": {
       "color": "gray",
       "gray_case": "no_tools_found",
-      "version": "10.6.9"
+      "version": "11.1.0"
     },
     "desktop-commander": {
       "color": "red",
       "gray_case": null,
-      "version": "0.3.4",
+      "version": "0.3.9",
       "verified": true,
       "rules": [
         "R10"
@@ -171,17 +171,17 @@
     "gitlab": {
       "color": "orange",
       "gray_case": null,
-      "version": "3.0.0"
+      "version": "3.4.3"
     },
     "figma": {
       "color": "orange",
       "gray_case": null,
-      "version": "0.13.2"
+      "version": "0.13.3"
     },
     "n8n": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.103.2"
+      "version": "2.109.0"
     },
     "xcodebuild": {
       "color": "orange",
@@ -191,17 +191,17 @@
     "ms-365": {
       "color": "orange",
       "gray_case": null,
-      "version": "0.191.0"
+      "version": "0.207.4"
     },
     "calculator": {
       "color": "gray",
       "gray_case": "incomplete_tracking",
-      "version": "0.2.1"
+      "version": "0.3.0"
     },
     "atlassian": {
       "color": "orange",
       "gray_case": null,
-      "version": "0.24.8"
+      "version": "0.24.11"
     },
     "blender": {
       "color": "gray",
@@ -216,22 +216,22 @@
     "aws-documentation": {
       "color": "orange",
       "gray_case": null,
-      "version": "1.2.7"
+      "version": "1.2.8"
     },
     "clickhouse": {
       "color": "orange",
       "gray_case": null,
-      "version": "0.7.0"
+      "version": "0.10.0"
     },
     "workspace": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.7.0"
+      "version": "2.11.0"
     },
     "excel": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.3.6"
+      "version": "2.5.8"
     },
     "chroma": {
       "color": "orange",
@@ -241,12 +241,12 @@
     "markitdown": {
       "color": "gray",
       "gray_case": "network_unresolved",
-      "version": "0.0.1a8"
+      "version": "0.0.1a9"
     },
     "dbt": {
       "color": "orange",
       "gray_case": null,
-      "version": "2.10.3"
+      "version": "2.10.4"
     },
     "pagerduty": {
       "color": "orange",

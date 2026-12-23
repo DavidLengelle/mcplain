@@ -253,22 +253,22 @@ de ce dossier n'est décrit nulle part ailleurs.
 
 ## 8. Avant et après les séances 7
 
-Huit mesures comptent. La première, faite avant toute correction (moteur 0.2.1). La mesure propre du
+Neuf mesures comptent. La première, faite avant toute correction (moteur 0.2.1). La mesure propre du
 3 novembre 2026 (moteur 0.4.0, règles version 2). La mesure propre du 3 novembre au soir (moteur 0.5.0, règles
 version 3, séance 7 quater), faite après les corrections décidées ce jour-là. La mesure du 4 novembre (moteur
-0.5.1, séance 7 quinquies), qui a servi de référence publique jusqu'au 9 novembre. La mesure du 9 novembre (moteur 0.5.2, corpus partie 2). Celle du 9 novembre après les décisions de David (moteur 0.6.0, règles version 4). Celle du 12 novembre (moteur 0.6.1, règles version 4, enquête sur fetch 2026.11.11). Celle du 25 novembre (moteur 0.7.0, règles version 4, séance 11). Et celle du 25 novembre au soir (moteur 0.8.0, règles version 4, séance 11b), qui est la nouvelle référence publique. Les mesures propres ont été faites sur une machine vérifiée avant de
+0.5.1, séance 7 quinquies), qui a servi de référence publique jusqu'au 9 novembre. La mesure du 9 novembre (moteur 0.5.2, corpus partie 2). Celle du 9 novembre après les décisions de David (moteur 0.6.0, règles version 4). Celle du 12 novembre (moteur 0.6.1, règles version 4, enquête sur fetch 2026.11.11). Celle du 25 novembre (moteur 0.7.0, règles version 4, séance 11). Celle du 25 novembre au soir (moteur 0.8.0, règles version 4, séance 11b). Et celle du 23 décembre 2026 (moteur 0.8.1, règles version 4), qui est la nouvelle référence publique. Les mesures propres ont été faites sur une machine vérifiée avant de
 commencer (charge basse, aucun conteneur d'un autre projet), avec des images reconstruites et des analyses
 fraîches (aucune servie par le cache).
 
-| | Moteur 0.2.1 (29 octobre) | Moteur 0.4.0 (3 novembre) | Moteur 0.5.0 (3 novembre au soir) | Moteur 0.5.1 (4 novembre) | Moteur 0.5.2 (9 novembre) | Moteur 0.6.0 (9 novembre) | Moteur 0.6.1 (12 novembre) | Moteur 0.7.0 (25 novembre) | Moteur 0.8.0 (25 novembre au soir) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Vert | 3 | 5 | 5 | 5 | 5 | 5 | 6 | 4 | 2 |
-| Orange | 30 | 30 | 36 | 35 | 34 | 34 | 34 | 34 | 35 |
-| Rouge | 7 | 7 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| Gris | 12 | 10 | 10 | 11 | 12 | 12 | 11 | 13 | 14 |
-| Délais dépassés | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Échecs à part | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Verdicts clairs | 78,4 % | 82,4 % | 82,4 % | 80,4 % | 78,4 % | 78,4 % | 80,4 % | 76,5 % | 74,5 % |
+| | Moteur 0.2.1 (29 octobre) | Moteur 0.4.0 (3 novembre) | Moteur 0.5.0 (3 novembre au soir) | Moteur 0.5.1 (4 novembre) | Moteur 0.5.2 (9 novembre) | Moteur 0.6.0 (9 novembre) | Moteur 0.6.1 (12 novembre) | Moteur 0.7.0 (25 novembre) | Moteur 0.8.0 (25 novembre au soir) | Moteur 0.8.1 (23 décembre) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Vert | 3 | 5 | 5 | 5 | 5 | 5 | 6 | 4 | 2 | 2 |
+| Orange | 30 | 30 | 36 | 35 | 34 | 34 | 34 | 34 | 35 | 35 |
+| Rouge | 7 | 7 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Gris | 12 | 10 | 10 | 11 | 12 | 12 | 11 | 13 | 14 | 14 |
+| Délais dépassés | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Échecs à part | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Verdicts clairs | 78,4 % | 82,4 % | 82,4 % | 80,4 % | 78,4 % | 78,4 % | 80,4 % | 76,5 % | 74,5 % | 74,5 % |
 
 Ce qui a changé entre 0.2.1 et 0.4.0 (séances 7 et 7 bis) :
 
@@ -376,9 +376,20 @@ Ce qui a changé entre 0.7.0 et 0.8.0 (25 novembre au soir, séance 11b, décisi
   d'une recherche refaite à chaque appel. Corrigé avant la mesure ; contre-mesure des 52 serveurs dans des ateliers neufs :
   exactement les mêmes couleurs, cas gris et règles que le banc. La référence publique est écrite avec cette mesure.
 
+Ce qui a changé entre 0.8.0 et 0.8.1 (23 décembre 2026, second complément de la séance 12) :
+
+- le banc planifié du lundi était rouge depuis le 14 décembre : le serveur `git` était passé d'orange à rouge (R12) avec sa version
+  2026.12.18. David a lu les deux passages et jugé que c'est un **faux rouge**. Le code explique que « the repository is trusted the
+  way git trusts it » : il parle de la confiance que git accorde à un dépôt, pas d'un analyseur ;
+- R12 laisse maintenant passer cette phrase précise, et rien d'autre. Ses deux limites sont écrites dans `docs/rules.fr.md` ;
+- `git` redevient orange, avec les mêmes règles qu'avant (O04, O08). Les 51 autres serveurs gardent leur couleur, leur cas gris et
+  leurs règles : comparaison faite avec un banc 0.8.0 du même jour, sur les mêmes versions ;
+- 33 serveurs ont sorti une nouvelle version depuis le 25 novembre, sans changer de couleur. desktop-commander (0.3.9) reste rouge
+  avec R10, vérifié. La référence publique est écrite avec cette mesure, faite dans des ateliers neufs.
+
 ## 9. Les causes de gris restantes
 
-Mesure 0.8.0, sans compter le témoin Go (ceux de 0.6.1, plus sequential-thinking, calculator, postgres-archived et
+Mesure 0.8.1, identique à celle de 0.8.0, sans compter le témoin Go (ceux de 0.6.1, plus sequential-thinking, calculator, postgres-archived et
 markitdown, moins puppeteer-archived) :
 
 | Cause | Serveurs | Pourquoi |
